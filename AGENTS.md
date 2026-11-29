@@ -32,7 +32,6 @@ frontend/
 ├── index.html
 ├── css/
 ├── js/
-├── pages/
 └── data/
     ├── current.json
     └── history/
@@ -56,7 +55,6 @@ README.md
 - `frontend/`: Static website.
 - `frontend/css/`: Stylesheets.
 - `frontend/js/`: Frontend application logic and data processing.
-- `frontend/pages/`: Additional frontend pages.
 - `frontend/data/`: Public application data consumed by the frontend.
 - `frontend/data/history/`: Historical JSONL records organized by year.
 - `.github/workflows/`: CI and GitHub Pages deployment workflows. GitHub Actions does not run the scraper.

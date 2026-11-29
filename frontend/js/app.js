@@ -8,6 +8,7 @@ const state = {
     currentData: null,
     operation: "buy",
     display: "money",
+    grouping: "grouped",
     isLoading: false
 };
 
@@ -31,7 +32,9 @@ let mobileCalendarMonth = null;
 
 const elements = {
     officialRate: document.getElementById("official-rate"),
-    updatedAt: document.getElementById("updated-at"),
+    headerUpdatedAt: document.getElementById("header-updated-at"),
+    headerUpdatedDate: document.querySelector(".header__updated-date"),
+    headerUpdatedTime: document.querySelector(".header__updated-time"),
     quoteDate: document.getElementById("quote-date"),
     quoteDateStatus: document.getElementById("quote-date-status"),
     mobileCalendar: document.getElementById("mobile-date-picker"),
@@ -54,9 +57,29 @@ const elements = {
         '[data-mode-toggle="display"]'
     ),
 
+    groupingButton: document.querySelector(
+        '[data-mode-toggle="grouping"]'
+    ),
+
+    compareOpen: document.getElementById("compare-open"),
+
     modal: document.getElementById("entity-modal"),
     modalClose: document.getElementById("modal-close"),
     modalCompare: document.getElementById("modal-compare"),
+
+    compareModal: document.getElementById("compare-modal"),
+    compareStatus: document.getElementById("compare-status"),
+    compareOfficial: document.getElementById("compare-official"),
+    compareDetails: document.getElementById("comparison-details"),
+    compareAmount: document.getElementById("usd-amount"),
+    compareHeading: document.getElementById("calculation-heading"),
+    compareSelects: [
+        document.getElementById("base-bank"),
+        document.getElementById("compare-bank"),
+    ],
+    compareOperationButtons: document.querySelectorAll(
+        "[data-compare-operation]"
+    ),
 
     modalChartStatus: document.getElementById("modal-chart-status"),
 
@@ -77,9 +100,23 @@ const numberFormatter = new Intl.NumberFormat("es-BO", {
     maximumFractionDigits: 2
 });
 
+const groupDifferenceFormatter = new Intl.NumberFormat("es-BO", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 2
+});
+
 
 function formatRate(value) {
     return numberFormatter.format(value);
+}
+
+
+function formatGroupDifference(value) {
+    const sign = value > 0 ? "+" : "";
+
+    return `${sign}${groupDifferenceFormatter.format(
+        Number(value.toFixed(2))
+    )} Bs.`;
 }
 
 
@@ -418,25 +455,34 @@ function handleMobileCalendarKeydown(event) {
 }
 
 
-function formatDateTime(value) {
+function formatHeaderDateTime(value) {
     if (!value) {
-        return "--";
+        return { date: "--", time: "" };
     }
 
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-        return "--";
+        return { date: "--", time: "" };
     }
 
-    return new Intl.DateTimeFormat("es-BO", {
+    const parts = new Intl.DateTimeFormat("es-BO", {
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
         hour: "2-digit",
         minute: "2-digit",
         timeZone: "America/La_Paz"
-    }).format(date);
+    }).formatToParts(date);
+    const partValue = type =>
+        parts.find(part => part.type === type)?.value ?? "";
+    const dayPeriod = partValue("dayPeriod");
+
+    return {
+        date: `${partValue("day")}/${partValue("month")}/${partValue("year")}`,
+        time: `${partValue("hour")}:${partValue("minute")}` +
+            (dayPeriod ? ` ${dayPeriod}` : "")
+    };
 }
 
 
@@ -476,12 +522,13 @@ function renderOfficialRate() {
         "Variación diaria de la cotización oficial del BCB"
     );
 
-    elements.updatedAt.textContent = formatDateTime(
-        state.data.updatedAt
-    );
+    const updatedAt = formatHeaderDateTime(state.data.updatedAt);
+
+    elements.headerUpdatedDate.textContent = updatedAt.date;
+    elements.headerUpdatedTime.textContent = updatedAt.time;
 
     if (state.data.updatedAt) {
-        elements.updatedAt.dateTime = state.data.updatedAt;
+        elements.headerUpdatedAt.dateTime = state.data.updatedAt;
     }
 }
 
@@ -606,6 +653,63 @@ function escapeHTML(value) {
    8. ENTITY LIST
    ========================================================= */
 
+function getGroupingDifference(entity) {
+    const relevantRate = state.operation === "buy"
+        ? "sell"
+        : "buy";
+
+    return entity.differences?.[relevantRate]?.money ?? null;
+}
+
+
+function groupEntitiesByDifference(entities) {
+    const groups = [];
+    const groupsByDifference = new Map();
+
+    entities.forEach((entity, index) => {
+        const difference = getGroupingDifference(entity);
+        const key = difference === null
+            ? "unavailable"
+            : difference.toFixed(2);
+        let group = groupsByDifference.get(key);
+
+        if (!group) {
+            group = {
+                difference,
+                entries: []
+            };
+            groupsByDifference.set(key, group);
+            groups.push(group);
+        }
+
+        group.entries.push({ entity, index });
+    });
+
+    return groups;
+}
+
+
+function renderEntityGroup(group) {
+    const title = group.difference === null
+        ? "Sin cotización disponible"
+        : formatGroupDifference(group.difference);
+    const accessibleLabel = group.difference === null
+        ? title
+        : `Diferencia de ${title} respecto al BCB`;
+
+    return `
+        <section class="entity-group" aria-label="${escapeHTML(accessibleLabel)}">
+            <h3 class="entity-group__title">${escapeHTML(title)}</h3>
+            <div class="entity-group__items">
+                ${group.entries
+                    .map(({ entity, index }) => renderEntity(entity, index))
+                    .join("")}
+            </div>
+        </section>
+    `;
+}
+
+
 function renderEntityList() {
     const sortedEntities = DollarData.sortEntities(
         state.data.entities,
@@ -623,9 +727,13 @@ function renderEntityList() {
         return;
     }
 
-    elements.entityItems.innerHTML = sortedEntities
-        .map((entity, index) => renderEntity(entity, index))
-        .join("");
+    elements.entityItems.innerHTML = state.grouping === "grouped"
+        ? groupEntitiesByDifference(sortedEntities)
+            .map(group => renderEntityGroup(group))
+            .join("")
+        : sortedEntities
+            .map((entity, index) => renderEntity(entity, index))
+            .join("");
     elements.entityList.setAttribute("aria-busy", "false");
 }
 
@@ -634,6 +742,7 @@ function renderEntityList() {
    8.1. ENTITY DETAIL MODAL
    ========================================================= */
 
+let activeModal = null;
 let activeModalEntity = null;
 let previousFocusedElement = null;
 
@@ -736,44 +845,81 @@ function renderModalDetails(entity) {
 }
 
 
+function openModal(modal) {
+    if (!modal) {
+        return;
+    }
+
+    previousFocusedElement = document.activeElement;
+    activeModal = modal;
+
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+
+    if (modal === elements.compareModal) {
+        elements.compareOpen.setAttribute("aria-expanded", "true");
+    }
+
+    modal.querySelector(".modal__close")?.focus();
+}
+
+
+function closeModal({ restoreFocus = true } = {}) {
+    const modal = activeModal;
+
+    if (!modal || modal.hidden) {
+        return;
+    }
+
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+
+    if (modal === elements.compareModal) {
+        elements.compareOpen.setAttribute("aria-expanded", "false");
+    }
+
+    activeModal = null;
+
+    if (restoreFocus && previousFocusedElement) {
+        previousFocusedElement.focus();
+    }
+
+    previousFocusedElement = null;
+}
+
+
+function closeActiveModal() {
+    if (activeModal === elements.modal) {
+        closeEntityModal();
+    } else if (activeModal === elements.compareModal) {
+        closeCompareModal();
+    }
+}
+
+
 function openEntityModal(entity) {
     if (!entity) {
         return;
     }
 
     activeModalEntity = entity;
-    previousFocusedElement = document.activeElement;
 
     renderModalDetails(entity);
-
-    elements.modal.hidden = false;
-
-    elements.modal.setAttribute("aria-hidden", "false");
-
-    document.body.style.overflow = "hidden";
-
-    elements.modalClose.focus();
+    openModal(elements.modal);
 
     loadModalChartData(entity.id);
 }
 
 
-function closeEntityModal() {
-    if (elements.modal.hidden) {
+function closeEntityModal({ restoreFocus = true } = {}) {
+    if (activeModal !== elements.modal) {
         return;
     }
 
-    elements.modal.hidden = true;
-
-    elements.modal.setAttribute("aria-hidden", "true");
-
-    document.body.style.overflow = "";
-
+    closeModal({ restoreFocus });
     activeModalEntity = null;
-
-    if (previousFocusedElement) {
-        previousFocusedElement.focus();
-    }
 
     chartRequestId++;
     activeChartData = [];
@@ -787,20 +933,21 @@ function compareModalEntity() {
         return;
     }
 
-    const entityId = encodeURIComponent(activeModalEntity.id);
+    const entityId = activeModalEntity.id;
 
-    window.location.href =
-        `./pages/compare.html?entity=${entityId}`;
+    closeEntityModal({ restoreFocus: false });
+    openCompareModal(entityId);
+    previousFocusedElement = elements.compareOpen;
 }
 
 
 function handleModalKeyboard(event) {
-    if (elements.modal.hidden) {
+    if (!activeModal || activeModal.hidden) {
         return;
     }
 
     if (event.key === "Escape") {
-        closeEntityModal();
+        closeActiveModal();
         return;
     }
 
@@ -808,7 +955,7 @@ function handleModalKeyboard(event) {
         return;
     }
 
-    const focusableElements = elements.modal.querySelectorAll(
+    const focusableElements = activeModal.querySelectorAll(
         'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     );
 
@@ -845,12 +992,15 @@ function handleModalKeyboard(event) {
 
 function updateModeButtons() {
     const operationLabel = state.operation === "buy"
-        ? "Comprar USD"
-        : "Vender USD";
+        ? "Comprar"
+        : "Vender";
     const displayLabel = state.display === "money" ? "Bs." : "%";
     const displayDescription = state.display === "money"
         ? "bolivianos"
         : "porcentaje";
+    const groupingLabel = state.grouping === "grouped"
+        ? "Agrupados"
+        : "Todos";
 
     elements.operationButtons.forEach(button => {
         button.textContent = operationLabel;
@@ -867,6 +1017,12 @@ function updateModeButtons() {
             `Formato actual: ${displayDescription}. Activar para cambiar.`
         );
     });
+
+    elements.groupingButton.textContent = groupingLabel;
+    elements.groupingButton.setAttribute(
+        "aria-label",
+        `Estado actual: ${groupingLabel}. Activar para cambiar.`
+    );
 }
 
 
@@ -895,9 +1051,23 @@ function handleDisplayChange(display) {
     if (state.data) {
         renderEntityList();
 
-        if (!elements.modal.hidden && activeModalEntity) {
+        if (activeModal === elements.modal && activeModalEntity) {
             renderModalDetails(activeModalEntity);
         }
+    }
+}
+
+
+function handleGroupingChange(grouping) {
+    if (!["all", "grouped"].includes(grouping)) {
+        return;
+    }
+
+    state.grouping = grouping;
+    updateModeButtons();
+
+    if (state.data) {
+        renderEntityList();
     }
 }
 
@@ -944,6 +1114,324 @@ function handleQuoteDateChange(event) {
 /* =========================================================
    10. LOADING AND ERROR STATES
    ========================================================= */
+
+/* =========================================================
+    9.1. COMPARE MODAL
+    ========================================================= */
+
+const compareState = {
+    operation: "buy",
+    selected: ["", ""],
+};
+
+const compareRateFormatter = new Intl.NumberFormat("es-BO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4
+});
+
+
+function formatCompareMoney(value) {
+    return Number.isFinite(value)
+        ? `${compareRateFormatter.format(value)} Bs.`
+        : "--";
+}
+
+
+function formatCompareSignedMoney(value) {
+    if (!Number.isFinite(value)) {
+        return "--";
+    }
+
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+
+    return `${sign}${compareRateFormatter.format(Math.abs(value))} Bs.`;
+}
+
+
+function formatCompareSignedPercent(value) {
+    if (!Number.isFinite(value)) {
+        return "--";
+    }
+
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+
+    return `${sign}${Math.abs(value).toFixed(2)}%`;
+}
+
+
+function populateCompareEntities(requestedEntityId) {
+    const hasRequestedEntity = state.currentData.entities.some(
+        entity => entity.id === requestedEntityId
+    );
+
+    elements.compareSelects.forEach((select, index) => {
+        select.replaceChildren(
+            new Option("Selecciona un banco", ""),
+            ...state.currentData.entities.map(
+                entity => new Option(entity.name, entity.id)
+            )
+        );
+
+        compareState.selected[index] =
+            index === 0 && hasRequestedEntity ? requestedEntityId : "";
+        select.value = compareState.selected[index];
+    });
+}
+
+
+function showCompareEntity(entity, index) {
+    const prefix = index === 0 ? "base-bank" : "compare-bank";
+
+    document.getElementById(`${prefix}-name`).textContent =
+        entity?.name ??
+        (index === 0 ? "Selecciona un banco" : "Selecciona otro banco");
+    document.getElementById(`${prefix}-buy`).textContent =
+        formatCompareMoney(entity?.buy);
+    document.getElementById(`${prefix}-sell`).textContent =
+        formatCompareMoney(entity?.sell);
+    document.getElementById(`${prefix}-buy`).classList.toggle(
+        "is-rate-active", compareState.operation === "sell"
+    );
+    document.getElementById(`${prefix}-sell`).classList.toggle(
+        "is-rate-active", compareState.operation === "buy"
+    );
+}
+
+
+function createComparisonCard({
+    category,
+    title,
+    value,
+    formula,
+    note,
+    tone = "neutral",
+    featured = false
+}) {
+    const card = document.createElement("article");
+    card.className =
+        `calculation-card calculation-card--${category}` +
+        `${featured ? " calculation-card--featured" : ""}`;
+
+    const eyebrow = document.createElement("p");
+    eyebrow.className = "calculation-card__category";
+    eyebrow.textContent = category === "comparison"
+        ? "Diferencia entre bancos"
+        : category === "official"
+            ? "Frente al BCB"
+            : "Total estimado";
+
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+
+    const number = document.createElement("strong");
+    number.className = `calculation-card__value is-${tone}`;
+    number.textContent = value;
+
+    const explanation = document.createElement("p");
+    explanation.className = "calculation-card__formula";
+    explanation.textContent = formula;
+
+    const noteElement = document.createElement("p");
+    noteElement.className = "calculation-card__note";
+    noteElement.textContent = note;
+
+    card.append(eyebrow, heading, number, explanation, noteElement);
+
+    return card;
+}
+
+
+function compareSignedTone(value, goodWhenPositive = true) {
+    if (Math.abs(value) < 0.000001) {
+        return "neutral";
+    }
+
+    return (value > 0) === goodWhenPositive ? "positive" : "negative";
+}
+
+
+function renderComparison() {
+    if (!state.currentData) {
+        return;
+    }
+
+    const banks = compareState.selected.map(
+        id => state.currentData.entities.find(
+            entity => entity.id === id
+        ) ?? null
+    );
+
+    banks.forEach(showCompareEntity);
+
+    const amount = elements.compareAmount.valueAsNumber;
+    const amountIsValid =
+        Number.isFinite(amount) &&
+        amount > 0 &&
+        elements.compareAmount.validity.valid;
+    const bothBanksSelected = Boolean(banks[0] && banks[1]);
+    const ready = amountIsValid && bothBanksSelected;
+    const buying = compareState.operation === "buy";
+    const operationName = buying ? "comprar" : "vender";
+    const operationRateName = buying ? "venta" : "compra";
+    const rateKey = buying ? "sell" : "buy";
+
+    elements.compareAmount.setAttribute(
+        "aria-invalid", String(!amountIsValid)
+    );
+    elements.compareHeading.textContent =
+        `Resultados para ${
+            amountIsValid ? compareRateFormatter.format(amount) : "--"
+        } USD · ${buying ? "Compra de dólares" : "Venta de dólares"}`;
+
+    if (!ready) {
+        elements.compareDetails.replaceChildren(
+            createComparisonCard({
+                category: "comparison",
+                title: "Diferencia en bolivianos",
+                value: "-- Bs.",
+                formula: "Elige dos bancos e ingresa una cantidad válida.",
+                note: "La diferencia se calculará para la operación seleccionada.",
+                featured: true,
+            }),
+            createComparisonCard({
+                category: "comparison",
+                title: "Diferencia porcentual",
+                value: "--%",
+                formula: "Se compara el resultado con el banco de referencia.",
+                note: "El signo positivo o negativo indicará si el otro banco resulta más conveniente.",
+                featured: true,
+            }),
+            ...banks.map((bank, index) => createComparisonCard({
+                category: index === 0 ? "base" : "compare",
+                title: bank
+                    ? `${bank.name}: total`
+                    : index === 0
+                        ? "Total del banco de referencia"
+                        : "Total del banco comparado",
+                value: "-- Bs.",
+                formula: `Cantidad USD × precio de ${operationRateName}.`,
+                note: `Precio usado al ${operationName} dólares: ${
+                    bank ? formatCompareMoney(bank[rateKey]) : "--"
+                }.`,
+            }))
+        );
+        elements.compareStatus.textContent = !amountIsValid
+            ? "Ingresa una cantidad válida mayor que cero."
+            : "Selecciona dos bancos para calcular la comparación.";
+        return;
+    }
+
+    const [baseBank, comparedBank] = banks;
+    const baseRate = baseBank[rateKey];
+    const comparedRate = comparedBank[rateKey];
+    const baseTotal = baseRate * amount;
+    const comparedTotal = comparedRate * amount;
+    const differenceMoney = baseTotal - comparedTotal;
+    const differencePercent = baseTotal
+        ? differenceMoney / baseTotal * 100
+        : 0;
+    const comparisonTitle = buying
+        ? "Diferencia de costo"
+        : "Diferencia de dinero recibido";
+    const baseIsFavorable = buying
+        ? differenceMoney < 0
+        : differenceMoney > 0;
+    const comparisonMessage = Math.abs(differenceMoney) < 0.005
+        ? "Ambos bancos dan prácticamente el mismo resultado."
+        : baseIsFavorable
+            ? `${baseBank.name} conviene más: ${
+                buying ? "pagarías menos" : "recibirías más"
+            } para ${compareRateFormatter.format(amount)} USD.`
+            : `${comparedBank.name} conviene más: ${
+                buying ? "pagarías menos" : "recibirías más"
+            } para ${compareRateFormatter.format(amount)} USD.`;
+
+    elements.compareDetails.replaceChildren(
+        createComparisonCard({
+            category: "comparison",
+            title: comparisonTitle,
+            value: formatCompareSignedMoney(differenceMoney),
+            formula: `${formatCompareMoney(baseTotal)} del banco de referencia − ${formatCompareMoney(comparedTotal)} del banco comparado.`,
+            note: comparisonMessage,
+            tone: compareSignedTone(differenceMoney, !buying),
+            featured: true,
+        }),
+        createComparisonCard({
+            category: "comparison",
+            title: "Diferencia porcentual",
+            value: formatCompareSignedPercent(differencePercent),
+            formula: "La diferencia se calcula sobre el total del banco de referencia.",
+            note: comparisonMessage,
+            tone: compareSignedTone(differencePercent, !buying),
+            featured: true,
+        }),
+        createComparisonCard({
+            category: "base",
+            title: `${baseBank.name}: total estimado`,
+            value: formatCompareMoney(baseTotal),
+            formula: `${compareRateFormatter.format(amount)} USD × ${formatCompareMoney(baseRate)} (${operationRateName}).`,
+            note: `Total estimado al ${operationName} dólares.`,
+            tone: "base",
+        }),
+        createComparisonCard({
+            category: "compare",
+            title: `${comparedBank.name}: total estimado`,
+            value: formatCompareMoney(comparedTotal),
+            formula: `${compareRateFormatter.format(amount)} USD × ${formatCompareMoney(comparedRate)} (${operationRateName}).`,
+            note: `Total estimado al ${operationName} dólares.`,
+            tone: "compare",
+        })
+    );
+
+    elements.compareStatus.textContent =
+        `Comparación lista para ${compareRateFormatter.format(amount)} USD. El precio aplicado corresponde a ${buying ? "venta" : "compra"} del banco.`;
+}
+
+
+function setCompareOperation(operation) {
+    if (!["buy", "sell"].includes(operation)) {
+        return;
+    }
+
+    compareState.operation = operation;
+
+    elements.compareOperationButtons.forEach(button => {
+        const active = button.dataset.compareOperation === operation;
+
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
+
+    renderComparison();
+}
+
+
+function openCompareModal(entityId = null) {
+    if (!state.currentData) {
+        elements.compareStatus.textContent =
+            "No hay cotizaciones disponibles para comparar.";
+        openModal(elements.compareModal);
+        return;
+    }
+
+    compareState.operation = state.operation;
+    elements.compareOfficial.textContent = formatCompareMoney(
+        state.currentData.official.official_rate
+    );
+    populateCompareEntities(entityId);
+    setCompareOperation(compareState.operation);
+    openModal(elements.compareModal);
+}
+
+
+function closeCompareModal({ restoreFocus = true } = {}) {
+    if (activeModal !== elements.compareModal) {
+        return;
+    }
+
+    closeModal({ restoreFocus });
+}
+
 
 function renderLoadingState() {
     elements.entityList.setAttribute("aria-busy", "true");
@@ -1042,6 +1530,16 @@ function initializeEventListeners() {
         });
     });
 
+    elements.groupingButton.addEventListener("click", () => {
+        handleGroupingChange(
+            state.grouping === "grouped" ? "all" : "grouped"
+        );
+    });
+
+    elements.compareOpen.addEventListener("click", () => {
+        openCompareModal();
+    });
+
     elements.quoteDate.addEventListener("change", handleQuoteDateChange);
     elements.mobileCalendarTrigger.addEventListener("click", () => {
         if (elements.mobileCalendarPanel.hidden) {
@@ -1123,19 +1621,54 @@ function initializeEventListeners() {
 
     elements.modalClose.addEventListener(
         "click",
-        closeEntityModal
+        closeActiveModal
     );
 
-    elements.modal.addEventListener("click", event => {
-        if (event.target.matches("[data-modal-close]")) {
-            closeEntityModal();
-        }
+    elements.compareModal.querySelector(".modal__close").addEventListener(
+        "click",
+        closeActiveModal
+    );
+
+    [elements.modal, elements.compareModal].forEach(modal => {
+        modal.addEventListener("click", event => {
+            if (event.target.matches("[data-modal-close]")) {
+                closeActiveModal();
+            }
+        });
     });
 
     elements.modalCompare.addEventListener(
         "click",
         compareModalEntity
     );
+
+    elements.compareSelects.forEach((select, index) => {
+        select.addEventListener("change", () => {
+            compareState.selected[index] = select.value;
+
+            if (
+                compareState.selected[0] &&
+                compareState.selected[0] === compareState.selected[1]
+            ) {
+                const alternative = state.currentData?.entities.find(
+                    entity => entity.id !== compareState.selected[index]
+                );
+                compareState.selected[1 - index] = alternative?.id ?? "";
+                elements.compareSelects[1 - index].value =
+                    compareState.selected[1 - index];
+            }
+
+            renderComparison();
+        });
+    });
+
+    elements.compareAmount.addEventListener("input", renderComparison);
+
+    elements.compareOperationButtons.forEach(button => {
+        button.addEventListener("click", () => {
+            setCompareOperation(button.dataset.compareOperation);
+        });
+    });
 
     document.addEventListener(
         "keydown",

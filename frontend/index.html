@@ -12,7 +12,7 @@
 
     <title>Dólar Bolivia | Cotizaciones</title>
 
-    <link rel="stylesheet" href="./css/styles.css?v=3">
+    <link rel="stylesheet" href="./css/styles.css?v=8">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,7 +24,7 @@
 
     <script src="./js/data.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" defer></script>
-    <script src="./js/app.js?v=3" defer></script>
+    <script src="./js/app.js?v=6" defer></script>
 </head>
 
 <body>
@@ -41,15 +41,12 @@
                 </a>
             </div>
 
-            <nav class="header__navigation" aria-label="Navegación principal">
-                <a href="./index.html" class="nav-link nav-link--active" aria-current="page">
-                    Inicio
-                </a>
-
-                <a href="./pages/compare.html" class="nav-link">
-                    Comparar
-                </a>
-            </nav>
+            <p class="header__updated">
+                <time id="header-updated-at">
+                    <span class="header__updated-date">--</span>
+                    <span class="header__updated-time">--</span>
+                </time>
+            </p>
         </header>
 
         <!-- Main dashboard -->
@@ -82,13 +79,6 @@
                         </span>
                     </div>
 
-                    <div class="official-rate__metadata">
-                        <span>
-                            Actualizado:
-                            <time id="updated-at">--</time>
-                        </span>
-                    </div>
-
                 </section>
 
             </section>
@@ -101,7 +91,7 @@
                                 type="button"
                                 class="segmented-control__button is-active"
                                 data-mode-toggle="operation"
-                            >Comprar USD</button>
+                            >Comprar</button>
                         </div>
                     </div>
 
@@ -112,6 +102,29 @@
                                 class="segmented-control__button is-active"
                                 data-mode-toggle="display"
                             >Bs.</button>
+                        </div>
+                    </div>
+
+                    <div class="control-group control-group--grouping">
+                        <div class="segmented-control" role="group" aria-label="Agrupación de cotizaciones">
+                            <button
+                                type="button"
+                                class="segmented-control__button is-active"
+                                data-mode-toggle="grouping"
+                            >Agrupados</button>
+                        </div>
+                    </div>
+
+                    <div class="control-group control-group--compare">
+                        <div class="segmented-control">
+                            <button
+                                type="button"
+                                class="segmented-control__button"
+                                id="compare-open"
+                                aria-haspopup="dialog"
+                                aria-expanded="false"
+                                aria-controls="compare-modal"
+                            >Calcular</button>
                         </div>
                     </div>
 
@@ -362,6 +375,120 @@
                     </button>
 
                 </div>
+
+            </div>
+        </div>
+
+        <!-- Compare calculator modal -->
+        <div
+            class="modal modal--compare"
+            id="compare-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="compare-modal-title"
+            aria-hidden="true"
+            hidden
+        >
+            <div class="modal__backdrop" data-modal-close></div>
+
+            <div class="modal__container">
+
+                <div class="modal__header">
+                    <div>
+                        <span class="modal__eyebrow">USD / BOB</span>
+                        <h2 class="modal__title" id="compare-modal-title">
+                            Comparar cotizaciones
+                        </h2>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="modal__close"
+                        id="compare-modal-close"
+                        aria-label="Cerrar comparación"
+                    >
+                        &times;
+                    </button>
+                </div>
+
+                <section class="compare-controls" aria-label="Calculadora de comparación">
+                    <div class="compare-select-group compare-select-group--base">
+                        <label for="base-bank">Banco de referencia</label>
+                        <select id="base-bank"><option value="">Selecciona un banco</option></select>
+                        <small class="compare-field-hint" aria-hidden="true">&nbsp;</small>
+                    </div>
+
+                    <div class="compare-select-group compare-select-group--compare">
+                        <label for="compare-bank">Comparar con</label>
+                        <select id="compare-bank"><option value="">Selecciona otro banco</option></select>
+                        <small class="compare-field-hint" aria-hidden="true">&nbsp;</small>
+                    </div>
+
+                    <div class="compare-select-group compare-amount-group">
+                        <label for="usd-amount">Cantidad en dólares</label>
+                        <div class="compare-amount-input">
+                            <span aria-hidden="true">USD</span>
+                            <input
+                                id="usd-amount"
+                                type="number"
+                                min="0.01"
+                                step="any"
+                                value="100"
+                                inputmode="decimal"
+                                aria-describedby="amount-help"
+                            >
+                        </div>
+                        <small id="amount-help">Ingresa una cantidad mayor que cero.</small>
+                    </div>
+
+                    <div class="compare-operation-group" role="group" aria-label="Tipo de operación">
+                        <button type="button" data-compare-operation="buy" aria-pressed="true">
+                            Comprar dólares
+                        </button>
+                        <button type="button" data-compare-operation="sell" aria-pressed="false">
+                            Vender dólares
+                        </button>
+                    </div>
+                </section>
+
+                <p id="compare-status" class="compare-status" role="status" aria-live="polite">
+                    Cargando cotizaciones...
+                </p>
+
+                <section id="comparison-results" class="comparison-results" aria-labelledby="calculation-heading">
+                    <div class="comparison-bank-grid">
+                        <article class="comparison-bank-card comparison-bank-card--base">
+                            <span class="compare-eyebrow">Banco de referencia</span>
+                            <h2 id="base-bank-name">Selecciona un banco</h2>
+                            <dl>
+                                <div><dt>Compra USD</dt><dd id="base-bank-buy">--</dd></div>
+                                <div><dt>Venta USD</dt><dd id="base-bank-sell">--</dd></div>
+                            </dl>
+                        </article>
+
+                        <article class="comparison-bank-card comparison-bank-card--official">
+                            <span class="compare-eyebrow">Referencia oficial</span>
+                            <h2>Banco Central de Bolivia</h2>
+                            <dl>
+                                <div><dt>Cotización oficial</dt><dd id="compare-official">--</dd></div>
+                            </dl>
+                        </article>
+
+                        <article class="comparison-bank-card comparison-bank-card--compare">
+                            <span class="compare-eyebrow">Banco comparado</span>
+                            <h2 id="compare-bank-name">Selecciona otro banco</h2>
+                            <dl>
+                                <div><dt>Compra USD</dt><dd id="compare-bank-buy">--</dd></div>
+                                <div><dt>Venta USD</dt><dd id="compare-bank-sell">--</dd></div>
+                            </dl>
+                        </article>
+                    </div>
+
+                    <h2 class="comparison-section-title" id="calculation-heading">
+                        Resultados para -- USD
+                    </h2>
+                    <div id="comparison-details" class="comparison-metrics-grid" aria-labelledby="calculation-heading"></div>
+                </section>
 
             </div>
         </div>

@@ -39,25 +39,23 @@ class TestFrontendContract(unittest.TestCase):
         parser.feed(page.read_text(encoding="utf-8"))
         return page, parser
 
-    def test_dashboard_and_compare_assets_exist(self):
-        for relative_path in ("index.html", "pages/compare.html"):
-            with self.subTest(page=relative_path):
-                page, parser = self.parse_page(relative_path)
-                for asset in parser.assets:
-                    parsed = urlparse(asset)
-                    if parsed.scheme or parsed.netloc:
-                        continue
-                    target = (page.parent / parsed.path).resolve()
-                    self.assertTrue(target.is_file(), f"Missing asset: {asset}")
+    def test_dashboard_assets_exist(self):
+        page, parser = self.parse_page("index.html")
+        for asset in parser.assets:
+            parsed = urlparse(asset)
+            if parsed.scheme or parsed.netloc:
+                continue
+            target = (page.parent / parsed.path).resolve()
+            self.assertTrue(target.is_file(), f"Missing asset: {asset}")
 
-                for link in parser.links:
-                    parsed = urlparse(link)
-                    if parsed.scheme or parsed.netloc or parsed.path.startswith("#"):
-                        continue
-                    target = (page.parent / parsed.path).resolve()
-                    if not parsed.path:
-                        target = page
-                    self.assertTrue(target.is_file(), f"Broken local link: {link}")
+        for link in parser.links:
+            parsed = urlparse(link)
+            if parsed.scheme or parsed.netloc or parsed.path.startswith("#"):
+                continue
+            target = (page.parent / parsed.path).resolve()
+            if not parsed.path:
+                target = page
+            self.assertTrue(target.is_file(), f"Broken local link: {link}")
 
         index = (FRONTEND / "index.html").read_text(encoding="utf-8")
         self.assertRegex(
@@ -65,9 +63,49 @@ class TestFrontendContract(unittest.TestCase):
             r"chart\.js@\d+\.\d+\.\d+/dist/chart\.umd\.min\.js",
         )
 
-    def test_compare_script_dom_references_exist(self):
-        _, parser = self.parse_page("pages/compare.html")
-        script = (FRONTEND / "js/compare.js").read_text(encoding="utf-8")
+    def test_dashboard_control_contract(self):
+        index = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        self.assertIn('aria-label="Agrupación de cotizaciones"', index)
+        self.assertIn('data-mode-toggle="grouping"', index)
+        self.assertIn(">Agrupados</button>", index)
+        self.assertNotIn('data-grouping="', index)
+        self.assertIn('id="compare-open"', index)
+        self.assertIn(">Calcular</button>", index)
+        self.assertIn('id="compare-modal"', index)
+        self.assertIn('id="header-updated-at"', index)
+        self.assertIn('class="header__updated-date"', index)
+        self.assertIn('class="header__updated-time"', index)
+        self.assertNotIn("Actualizado:", index)
+        self.assertNotIn(">Comprar USD</button>", index)
+        self.assertNotIn(">Vender USD</button>", index)
+        self.assertNotIn("header__navigation", index)
+
+        script = (FRONTEND / "js/app.js").read_text(encoding="utf-8")
+        self.assertIn('grouping: "grouped"', script)
+        self.assertIn("function groupEntitiesByDifference", script)
+        self.assertIn("function formatHeaderDateTime", script)
+        self.assertIn("function openCompareModal", script)
+        self.assertIn('const operationLabel = state.operation === "buy"', script)
+
+        styles = (FRONTEND / "css/styles.css").read_text(encoding="utf-8")
+        self.assertIn(".entity-group__title{", styles)
+        self.assertIn("background:var(--accent-official)", styles)
+        self.assertIn("font-weight:600;white-space:nowrap", styles)
+        self.assertNotIn(
+            ".control-group--grouping .segmented-control__button{font-size", styles
+        )
+        self.assertNotIn(
+            ".control-group--compare .segmented-control__button{font-size", styles
+        )
+        self.assertIn(".modal--compare .modal__container{", styles)
+        self.assertIn(".control-group--date{grid-column:1/-1;width:100%}", styles)
+
+        self.assertFalse((FRONTEND / "pages" / "compare.html").exists())
+        self.assertFalse((FRONTEND / "js" / "compare.js").exists())
+
+    def test_dashboard_script_dom_references_exist(self):
+        _, parser = self.parse_page("index.html")
+        script = (FRONTEND / "js/app.js").read_text(encoding="utf-8")
         referenced_ids = set(re.findall(
             r'getElementById\(["\']([^"\']+)["\']\)',
             script,
@@ -84,14 +122,9 @@ class TestFrontendContract(unittest.TestCase):
     def test_assets_and_data_resolve_under_a_github_pages_project_path(self):
         project_url = "https://example.github.io/dolar-bolivia/"
         index_url = urljoin(project_url, "index.html")
-        compare_url = urljoin(project_url, "pages/compare.html")
 
-        for page_url, asset in (
-            (index_url, "./css/styles.css"),
-            (index_url, "./js/data.js"),
-            (compare_url, "../css/styles.css"),
-            (compare_url, "../js/data.js"),
-        ):
+        for asset in ("./css/styles.css", "./js/data.js"):
+            page_url = index_url
             resolved = urljoin(page_url, asset)
             self.assertTrue(
                 urlparse(resolved).path.startswith("/dolar-bolivia/"),
@@ -102,8 +135,8 @@ class TestFrontendContract(unittest.TestCase):
             )
             self.assertTrue(local_path.is_file(), f"Missing asset: {asset}")
 
-        compare_data_script = urljoin(compare_url, "../js/data.js")
-        script_directory = urljoin(compare_data_script, ".")
+        data_script_url = urljoin(index_url, "./js/data.js")
+        script_directory = urljoin(data_script_url, ".")
         current_url = urljoin(script_directory, "../data/current.json")
         history_paths = sorted((FRONTEND / "data/history").glob("*/*.jsonl"))
         for resolved in (

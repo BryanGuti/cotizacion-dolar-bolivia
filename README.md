@@ -71,13 +71,10 @@ dolar-bolivia/
 │
 ├── frontend/
 │   ├── index.html
-│   ├── pages/
-│   │   └── compare.html
 │   ├── css/
 │   │   └── styles.css
 │   ├── js/
 │   │   ├── app.js
-│   │   ├── compare.js
 │   │   └── data.js
 │   └── data/
 │       ├── current.json
@@ -175,7 +172,7 @@ Contiene las pruebas automatizadas destinadas a comprobar el comportamiento de l
 Contiene los recursos del frontend estático y el archivo de datos utilizado para consultar las cotizaciones actuales.
 El panel abre con los datos más recientes y permite consultar fechas históricas usando únicamente registros guardados; si una entidad no tiene registro para la fecha elegida, se indica que no hay cotización disponible.
 
-- `js/compare.js` y `pages/compare.html`: permiten comparar entidades y abrir una comparación desde el detalle de una cotización.
+- El botón **Calcular** de los filtros abre un modal con la calculadora completa: dos bancos, monto en dólares, tipo de operación y resultados frente al otro banco y al BCB. El botón **Comparar esta entidad** del detalle abre el mismo modal con esa entidad preseleccionada.
 
 **`frontend/data/history/`**
 
