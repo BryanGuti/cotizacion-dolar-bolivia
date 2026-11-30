@@ -110,6 +110,10 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn(
             ".control-group--operation .segmented-control__button.is-active", styles
         )
+        self.assertIn(
+            ".control-group--operation .segmented-control{flex-direction:row}", styles
+        )
+        self.assertIn(".display-switch{width:auto;flex-shrink:0;flex-direction:row}", styles)
         self.assertIn(".display-switch .segmented-control__button.is-active", styles)
         self.assertIn("var(--accent-compared)", styles)
         self.assertIn(".entity-rate__label{display:block", styles)
@@ -120,6 +124,8 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn(".control-group--operation{grid-column:1/-1}", styles)
         self.assertIn(".control-group--compare,.control-group--date{grid-column:auto", styles)
         self.assertIn(".mobile-date-picker__panel{position:absolute", styles)
+        self.assertIn(".mobile-date-picker__day{display:grid;width:min(100%,2.25rem)", styles)
+        self.assertIn("aspect-ratio:1", styles)
         self.assertIn(".modal--compare .modal__container{", styles)
 
         self.assertFalse((FRONTEND / "pages" / "compare.html").exists())
