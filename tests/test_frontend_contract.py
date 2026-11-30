@@ -85,6 +85,19 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn('id="header-updated-at"', index)
         self.assertIn('class="header__updated-date"', index)
         self.assertIn('class="header__updated-time"', index)
+        self.assertIn('id="official-rate-open"', index)
+        self.assertIn('class="official-rate__overlay"', index)
+        self.assertIn('id="official-modal"', index)
+        self.assertIn('id="official-modal-close"', index)
+        self.assertIn('id="official-chart-status"', index)
+        self.assertIn('data-chart-scope="entity"', index)
+        self.assertIn('data-chart-scope="official"', index)
+        for canvas_id in (
+            "official-rates-chart",
+            "official-money-chart",
+            "official-percentage-chart",
+        ):
+            self.assertIn(f'id="{canvas_id}"', index)
         self.assertNotIn("Actualizado:", index)
         self.assertNotIn(">Comprar USD</button>", index)
         self.assertNotIn(">Vender USD</button>", index)
@@ -100,6 +113,18 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn("button.dataset.display === state.display", script)
         self.assertIn("function renderEntityRate", script)
         self.assertIn("entity-rate__label", script)
+        self.assertIn("data-rate-type", script)
+        self.assertIn("function loadOfficialChartData", script)
+        self.assertIn("function openOfficialModal", script)
+        self.assertIn("function closeOfficialModal", script)
+        self.assertIn("function animateCardReorder", script)
+        self.assertIn("function animateChangedDisplayValues", script)
+        self.assertIn('setProperty(\n        "--switch-index"', script)
+        self.assertIn("REORDER_ANIMATION_MS = 920", script)
+        self.assertIn(
+            "renderEntityList();\n    animateCardReorder(previousPositions);\n}",
+            script,
+        )
 
         styles = (FRONTEND / "css/styles.css").read_text(encoding="utf-8")
         self.assertIn(".entity-group__title{", styles)
@@ -127,6 +152,12 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn(".mobile-date-picker__day{display:grid;width:min(100%,2.25rem)", styles)
         self.assertIn("aspect-ratio:1", styles)
         self.assertIn(".modal--compare .modal__container{", styles)
+        self.assertIn(".official-rate__overlay{", styles)
+        self.assertIn("--switch-index,0)", styles)
+        self.assertIn("transition:left 400ms", styles)
+        self.assertIn(".entity-card.is-reordering{", styles)
+        self.assertIn("@keyframes display-value-flash{", styles)
+        self.assertIn(".is-display-updated{", styles)
 
         self.assertFalse((FRONTEND / "pages" / "compare.html").exists())
         self.assertFalse((FRONTEND / "js" / "compare.js").exists())
@@ -146,6 +177,9 @@ class TestFrontendContract(unittest.TestCase):
         self.assertIn('new URL("../data/current.json", SCRIPT_DIRECTORY)', source)
         self.assertIn('new URL("../data/history/", SCRIPT_DIRECTORY)', source)
         self.assertNotIn('`/data/history/', source)
+        self.assertIn("function buildOfficialHistorySeries", source)
+        self.assertIn("function loadOfficialChartData", source)
+        self.assertIn("    loadOfficialChartData,", source)
 
     def test_assets_and_data_resolve_under_a_github_pages_project_path(self):
         project_url = "https://example.github.io/dolar-bolivia/"

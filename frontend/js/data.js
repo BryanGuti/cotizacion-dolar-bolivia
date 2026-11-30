@@ -616,6 +616,39 @@ async function loadEntityChartData(entityId) {
     );
 }
 
+
+function buildOfficialHistorySeries(history) {
+    const records = [...getLatestRecordsByDate(history).values()]
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+    return records.map((record, index) => {
+        const previousRecord = records[index - 1] ?? null;
+        const dailyChange = previousRecord &&
+            isValidRate(previousRecord.officialRate)
+                ? {
+                    ...calculateDifferences(
+                        record.officialRate,
+                        previousRecord.officialRate
+                    ),
+                    previousDate: previousRecord.date,
+                }
+                : null;
+
+        return {
+            date: record.date,
+            officialRate: record.officialRate,
+            dailyChange,
+        };
+    });
+}
+
+
+async function loadOfficialChartData() {
+    const history = await loadEntityHistory("bcb");
+
+    return buildOfficialHistorySeries(history);
+}
+
 /* =========================================================
    8. PUBLIC API
    ========================================================= */
@@ -626,4 +659,5 @@ window.DollarData = Object.freeze({
     sortEntities,
     loadEntityHistory,
     loadEntityChartData,
+    loadOfficialChartData,
 });

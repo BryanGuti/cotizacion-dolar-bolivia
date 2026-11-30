@@ -11,15 +11,6 @@ const state = {
     isLoading: false
 };
 
-let activeChartPeriod = "all";
-let activeChartData = [];
-
-let chartInstances = {
-    rates: null,
-    money: null,
-    percentage: null,
-};
-
 let chartRequestId = 0;
 let availableQuoteDates = new Set();
 let mobileCalendarMonth = null;
@@ -51,10 +42,14 @@ const elements = {
     operationButtons: document.querySelectorAll(
         '[data-mode-toggle="operation"]'
     ),
+    operationSwitch: document.querySelector(
+        ".control-group--operation .segmented-control"
+    ),
 
     displayButtons: document.querySelectorAll(
         '[data-mode-toggle="display"]'
     ),
+    displayToggle: document.getElementById("entity-display-toggle"),
 
     compareOpen: document.getElementById("compare-open"),
 
@@ -76,13 +71,65 @@ const elements = {
         "[data-compare-operation]"
     ),
 
+    officialOpen: document.getElementById("official-rate-open"),
+    officialModal: document.getElementById("official-modal"),
+    officialModalClose: document.getElementById("official-modal-close"),
+    officialModalDate: document.getElementById("official-modal-date"),
+
     modalChartStatus: document.getElementById("modal-chart-status"),
+    officialChartStatus: document.getElementById("official-chart-status"),
 
     ratesChart: document.getElementById("rates-chart"),
     moneyChart: document.getElementById("money-chart"),
     percentageChart: document.getElementById("percentage-chart"),
 
-    chartPeriodButtons: document.querySelectorAll("[data-period]")
+    officialRatesChart: document.getElementById("official-rates-chart"),
+    officialMoneyChart: document.getElementById("official-money-chart"),
+    officialPercentageChart: document.getElementById(
+        "official-percentage-chart"
+    ),
+};
+
+
+function createChartInstances() {
+    return {
+        rates: null,
+        money: null,
+        percentage: null,
+    };
+}
+
+
+const chartState = {
+    entity: {
+        instances: createChartInstances(),
+        data: [],
+        period: "all",
+        status: elements.modalChartStatus,
+        periodButtons: [...document.querySelectorAll(
+            "#entity-modal [data-period]"
+        )],
+        canvases: {
+            rates: elements.ratesChart,
+            money: elements.moneyChart,
+            percentage: elements.percentageChart,
+        },
+    },
+
+    official: {
+        instances: createChartInstances(),
+        data: [],
+        period: "all",
+        status: elements.officialChartStatus,
+        periodButtons: [...document.querySelectorAll(
+            "#official-modal [data-period]"
+        )],
+        canvases: {
+            rates: elements.officialRatesChart,
+            money: elements.officialMoneyChart,
+            percentage: elements.officialPercentageChart,
+        },
+    },
 };
 
 
@@ -537,7 +584,10 @@ function renderEntityRate(entity, rateType, relevantRate, relevantRateClass) {
     const label = rateType === "buy" ? "Compra" : "Venta";
 
     return `
-                <div class="entity-rate ${isRelevant ? relevantRateClass : ""}">
+                <div
+                    class="entity-rate ${isRelevant ? relevantRateClass : ""}"
+                    data-rate-type="${rateType}"
+                >
 
                     <span class="entity-rate__label">${label}</span>
 
@@ -732,12 +782,24 @@ let activeModal = null;
 let activeModalEntity = null;
 let previousFocusedElement = null;
 
+const modalTriggers = new Map([
+    [elements.compareModal, elements.compareOpen],
+    [elements.officialModal, elements.officialOpen],
+]);
 
-function setModalDifference(elementId, value, type) {
+
+function setModalDifference(elementId, value, type, { animate = false } = {}) {
     const element = document.getElementById(elementId);
+    const nextText = formatDifference(value, type);
+    const changed = element.textContent.trim() !== nextText;
+    const becameVisible = element.hidden && type === state.display;
 
-    element.textContent = formatDifference(value, type);
+    element.textContent = nextText;
     element.hidden = type !== state.display;
+
+    if (animate && !element.hidden && (changed || becameVisible)) {
+        restartDisplayAnimation(element);
+    }
 }
 
 
@@ -760,7 +822,7 @@ function setDailyChange(
 }
 
 
-function renderModalDetails(entity) {
+function renderModalDetails(entity, { animateDifferences = false } = {}) {
     const official = state.data.official;
 
     document.getElementById("modal-entity-name").textContent =
@@ -808,25 +870,29 @@ function renderModalDetails(entity) {
     setModalDifference(
         "modal-buy-money",
         entity.differences.buy.money,
-        "money"
+        "money",
+        { animate: animateDifferences }
     );
 
     setModalDifference(
         "modal-buy-percentage",
         entity.differences.buy.percentage,
-        "percentage"
+        "percentage",
+        { animate: animateDifferences }
     );
 
     setModalDifference(
         "modal-sell-money",
         entity.differences.sell.money,
-        "money"
+        "money",
+        { animate: animateDifferences }
     );
 
     setModalDifference(
         "modal-sell-percentage",
         entity.differences.sell.percentage,
-        "percentage"
+        "percentage",
+        { animate: animateDifferences }
     );
 }
 
@@ -843,9 +909,7 @@ function openModal(modal) {
     modal.setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
 
-    if (modal === elements.compareModal) {
-        elements.compareOpen.setAttribute("aria-expanded", "true");
-    }
+    modalTriggers.get(modal)?.setAttribute("aria-expanded", "true");
 
     modal.querySelector(".modal__close")?.focus();
 }
@@ -862,9 +926,7 @@ function closeModal({ restoreFocus = true } = {}) {
     modal.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
 
-    if (modal === elements.compareModal) {
-        elements.compareOpen.setAttribute("aria-expanded", "false");
-    }
+    modalTriggers.get(modal)?.setAttribute("aria-expanded", "false");
 
     activeModal = null;
 
@@ -879,6 +941,8 @@ function closeModal({ restoreFocus = true } = {}) {
 function closeActiveModal() {
     if (activeModal === elements.modal) {
         closeEntityModal();
+    } else if (activeModal === elements.officialModal) {
+        closeOfficialModal();
     } else if (activeModal === elements.compareModal) {
         closeCompareModal();
     }
@@ -908,9 +972,37 @@ function closeEntityModal({ restoreFocus = true } = {}) {
     activeModalEntity = null;
 
     chartRequestId++;
-    activeChartData = [];
+    chartState.entity.data = [];
 
-    destroyCharts();
+    destroyCharts("entity");
+}
+
+
+function openOfficialModal() {
+    if (!state.data) {
+        return;
+    }
+
+    const official = state.data.official;
+
+    elements.officialModalDate.textContent = formatDate(official.date);
+    elements.officialModalDate.dateTime = official.date;
+
+    openModal(elements.officialModal);
+    loadOfficialChartData();
+}
+
+
+function closeOfficialModal({ restoreFocus = true } = {}) {
+    if (activeModal !== elements.officialModal) {
+        return;
+    }
+
+    closeModal({ restoreFocus });
+    chartRequestId++;
+    chartState.official.data = [];
+
+    destroyCharts("official");
 }
 
 
@@ -1006,6 +1098,146 @@ function updateModeButtons() {
             "formato"
         );
     });
+
+    elements.operationSwitch.style.setProperty(
+        "--switch-index",
+        state.operation === "sell" ? "1" : "0"
+    );
+    elements.displayToggle.style.setProperty(
+        "--switch-index",
+        state.display === "percentage" ? "1" : "0"
+    );
+}
+
+
+function restartDisplayAnimation(element) {
+    element.classList.remove("is-display-updated");
+    void element.offsetWidth;
+    element.classList.add("is-display-updated");
+}
+
+
+function captureDisplayValues() {
+    const values = new Map();
+
+    elements.entityItems.querySelectorAll(".entity-rate__difference").forEach(node => {
+        const card = node.closest("[data-entity-id]");
+        const rate = node.closest("[data-rate-type]");
+
+        if (card && rate) {
+            values.set(
+                `${card.dataset.entityId}:${rate.dataset.rateType}`,
+                node.textContent.trim()
+            );
+        }
+    });
+
+    return values;
+}
+
+
+function animateChangedDisplayValues(previousValues) {
+    elements.entityItems.querySelectorAll(".entity-rate__difference").forEach(node => {
+        const card = node.closest("[data-entity-id]");
+        const rate = node.closest("[data-rate-type]");
+        const key = card && rate
+            ? `${card.dataset.entityId}:${rate.dataset.rateType}`
+            : null;
+
+        if (
+            key &&
+            previousValues.has(key) &&
+            previousValues.get(key) !== node.textContent.trim()
+        ) {
+            restartDisplayAnimation(node);
+        }
+    });
+}
+
+
+const REORDER_ANIMATION_MS = 920;
+let reorderAnimationTimeout = null;
+
+
+function clearCardReorderAnimations() {
+    if (reorderAnimationTimeout !== null) {
+        window.clearTimeout(reorderAnimationTimeout);
+        reorderAnimationTimeout = null;
+    }
+
+    elements.entityItems.querySelectorAll(".is-reordering").forEach(card => {
+        card.classList.remove("is-reordering");
+        card.style.transition = "";
+        card.style.transform = "";
+    });
+}
+
+
+function captureCardPositions() {
+    const positions = new Map();
+
+    elements.entityItems.querySelectorAll("[data-entity-id]").forEach(card => {
+        positions.set(card.dataset.entityId, card.getBoundingClientRect());
+    });
+
+    return positions;
+}
+
+
+function animateCardReorder(previousPositions) {
+    if (
+        previousPositions.size === 0 ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+        return;
+    }
+
+    const movedCards = [];
+
+    elements.entityItems.querySelectorAll("[data-entity-id]").forEach(card => {
+        const previous = previousPositions.get(card.dataset.entityId);
+
+        if (!previous) {
+            return;
+        }
+
+        const current = card.getBoundingClientRect();
+        const dx = previous.left - current.left;
+        const dy = previous.top - current.top;
+
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+            return;
+        }
+
+        card.style.transition = "none";
+        card.style.transform = `translate(${dx}px, ${dy}px)`;
+        card.classList.add("is-reordering");
+        movedCards.push(card);
+    });
+
+    if (movedCards.length === 0) {
+        return;
+    }
+
+    // Apply the starting offsets before enabling the transition.
+    void elements.entityItems.offsetHeight;
+
+    requestAnimationFrame(() => {
+        movedCards.forEach(card => {
+            card.style.transition =
+                `transform ${REORDER_ANIMATION_MS}ms cubic-bezier(.2,.8,.2,1)`;
+            card.style.transform = "translate(0, 0)";
+        });
+    });
+
+    reorderAnimationTimeout = window.setTimeout(() => {
+        movedCards.forEach(card => {
+            card.classList.remove("is-reordering");
+            card.style.transition = "";
+            card.style.transform = "";
+        });
+        reorderAnimationTimeout = null;
+    }, REORDER_ANIMATION_MS + 60);
 }
 
 
@@ -1014,11 +1246,15 @@ function handleOperationChange(operation) {
         return;
     }
 
+    clearCardReorderAnimations();
+    const previousPositions = captureCardPositions();
+
     state.operation = operation;
     updateModeButtons();
 
     if (state.data) {
         renderEntityList();
+        animateCardReorder(previousPositions);
     }
 }
 
@@ -1035,14 +1271,19 @@ function handleDisplayChange(display) {
         return;
     }
 
+    const previousValues = captureDisplayValues();
+
     state.display = display;
     updateModeButtons();
 
     if (state.data) {
         renderEntityList();
+        animateChangedDisplayValues(previousValues);
 
         if (activeModal === elements.modal && activeModalEntity) {
-            renderModalDetails(activeModalEntity);
+            renderModalDetails(activeModalEntity, {
+                animateDifferences: true,
+            });
         }
     }
 }
@@ -1073,12 +1314,16 @@ function applyQuoteDate(selectedDate) {
         return;
     }
 
+    clearCardReorderAnimations();
+    const previousPositions = captureCardPositions();
+
     elements.quoteDateStatus.textContent = "";
     elements.quoteDate.value = selectedDate;
     updateMobileCalendarSelection(selectedDate);
     state.data = selectedData;
     renderOfficialRate();
     renderEntityList();
+    animateCardReorder(previousPositions);
 }
 
 
@@ -1507,6 +1752,8 @@ function initializeEventListeners() {
         openCompareModal();
     });
 
+    elements.officialOpen.addEventListener("click", openOfficialModal);
+
     elements.quoteDate.addEventListener("change", handleQuoteDateChange);
     elements.mobileCalendarTrigger.addEventListener("click", () => {
         if (elements.mobileCalendarPanel.hidden) {
@@ -1596,7 +1843,12 @@ function initializeEventListeners() {
         closeActiveModal
     );
 
-    [elements.modal, elements.compareModal].forEach(modal => {
+    elements.officialModalClose.addEventListener(
+        "click",
+        closeActiveModal
+    );
+
+    [elements.modal, elements.officialModal, elements.compareModal].forEach(modal => {
         modal.addEventListener("click", event => {
             if (event.target.matches("[data-modal-close]")) {
                 closeActiveModal();
@@ -1692,18 +1944,16 @@ function filterChartData(records, period) {
    12.2. CHART INSTANCE MANAGEMENT
    ========================================================= */
 
-function destroyCharts() {
-    Object.values(chartInstances).forEach(chart => {
+function destroyCharts(scope = "entity") {
+    const context = chartState[scope];
+
+    Object.values(context.instances).forEach(chart => {
         if (chart) {
             chart.destroy();
         }
     });
 
-    chartInstances = {
-        rates: null,
-        money: null,
-        percentage: null,
-    };
+    context.instances = createChartInstances();
 }
 
 
@@ -1803,12 +2053,107 @@ function hasNumericValue(value) {
 }
 
 
+function getChartDatasets(scope, filteredData) {
+    if (scope === "official") {
+        const dailyChangeValues = key => filteredData.map(record =>
+            record.dailyChange?.[key] ?? null
+        );
+
+        return {
+            rates: [
+                createLineDataset(
+                    "BCB oficial",
+                    filteredData.map(record =>
+                        record.officialRate ?? null
+                    ),
+                    "#8797f5"
+                ),
+            ],
+
+            money: [
+                createLineDataset(
+                    "Variación diaria",
+                    dailyChangeValues("money"),
+                    "#8797f5"
+                ),
+            ],
+
+            percentage: [
+                createLineDataset(
+                    "Variación diaria",
+                    dailyChangeValues("percentage"),
+                    "#8797f5"
+                ),
+            ],
+        };
+    }
+
+    return {
+        rates: [
+            createLineDataset(
+                "BCB oficial",
+                filteredData.map(record => record.officialRate ?? null),
+                "#8797f5"
+            ),
+
+            createLineDataset(
+                "Compra",
+                filteredData.map(record => record.buy ?? null),
+                "#42d6a0"
+            ),
+
+            createLineDataset(
+                "Venta",
+                filteredData.map(record => record.sell ?? null),
+                "#f17d83"
+            ),
+        ],
+
+        money: [
+            createLineDataset(
+                "Compra",
+                filteredData.map(record =>
+                    record.buyDifference?.money ?? null
+                ),
+                "#42d6a0"
+            ),
+
+            createLineDataset(
+                "Venta",
+                filteredData.map(record =>
+                    record.sellDifference?.money ?? null
+                ),
+                "#f17d83"
+            ),
+        ],
+
+        percentage: [
+            createLineDataset(
+                "Compra",
+                filteredData.map(record =>
+                    record.buyDifference?.percentage ?? null
+                ),
+                "#42d6a0"
+            ),
+
+            createLineDataset(
+                "Venta",
+                filteredData.map(record =>
+                    record.sellDifference?.percentage ?? null
+                ),
+                "#f17d83"
+            ),
+        ],
+    };
+}
+
+
 /* =========================================================
    12.4. CHART PERIOD BUTTON STATES
    ========================================================= */
 
-function updateChartPeriodButtons(selectedPeriod) {
-    elements.chartPeriodButtons.forEach(button => {
+function updateChartPeriodButtons(selectedPeriod, scope = "entity") {
+    chartState[scope].periodButtons.forEach(button => {
         const isActive =
             button.dataset.period === selectedPeriod;
 
@@ -1826,15 +2171,16 @@ function updateChartPeriodButtons(selectedPeriod) {
    12.5. HISTORICAL CHART RENDERING
    ========================================================= */
 
-function renderHistoricalCharts() {
-    const status = elements.modalChartStatus;
+function renderHistoricalCharts(scope = "entity") {
+    const context = chartState[scope];
+    const status = context.status;
 
     const filteredData = filterChartData(
-        activeChartData,
-        activeChartPeriod
+        context.data,
+        context.period
     );
 
-    destroyCharts();
+    destroyCharts(scope);
 
     if (filteredData.length === 0) {
         status.textContent =
@@ -1870,106 +2216,20 @@ function renderHistoricalCharts() {
     status.textContent =
         `${filteredData.length} registros disponibles en este período.`;
 
-    chartInstances.rates = new Chart(
-        elements.ratesChart,
-        {
+    const datasetsByChart = getChartDatasets(scope, filteredData);
+
+    Object.entries(datasetsByChart).forEach(([key, datasets]) => {
+        context.instances[key] = new Chart(context.canvases[key], {
             type: "line",
 
             data: {
                 labels,
-
-                datasets: [
-                    createLineDataset(
-                        "BCB oficial",
-                        filteredData.map(record =>
-                            record.officialRate ?? null
-                        ),
-                        "#8797f5"
-                    ),
-
-                    createLineDataset(
-                        "Compra",
-                        filteredData.map(record =>
-                            record.buy ?? null
-                        ),
-                        "#42d6a0"
-                    ),
-
-                    createLineDataset(
-                        "Venta",
-                        filteredData.map(record =>
-                            record.sell ?? null
-                        ),
-                        "#f17d83"
-                    ),
-                ],
+                datasets,
             },
 
             options: createChartOptions(),
-        }
-    );
-
-    chartInstances.money = new Chart(
-        elements.moneyChart,
-        {
-            type: "line",
-
-            data: {
-                labels,
-
-                datasets: [
-                    createLineDataset(
-                        "Compra",
-                        filteredData.map(record =>
-                            record.buyDifference?.money ?? null
-                        ),
-                        "#42d6a0"
-                    ),
-
-                    createLineDataset(
-                        "Venta",
-                        filteredData.map(record =>
-                            record.sellDifference?.money ?? null
-                        ),
-                        "#f17d83"
-                    ),
-                ],
-            },
-
-            options: createChartOptions(),
-        }
-    );
-
-    chartInstances.percentage = new Chart(
-        elements.percentageChart,
-        {
-            type: "line",
-
-            data: {
-                labels,
-
-                datasets: [
-                    createLineDataset(
-                        "Compra",
-                        filteredData.map(record =>
-                            record.buyDifference?.percentage ?? null
-                        ),
-                        "#42d6a0"
-                    ),
-
-                    createLineDataset(
-                        "Venta",
-                        filteredData.map(record =>
-                            record.sellDifference?.percentage ?? null
-                        ),
-                        "#f17d83"
-                    ),
-                ],
-            },
-
-            options: createChartOptions(),
-        }
-    );
+        });
+    });
 }
 
 
@@ -1977,42 +2237,55 @@ function renderHistoricalCharts() {
    12.6. HISTORICAL DATA LOADING
    ========================================================= */
 
-async function loadModalChartData(entityId) {
+async function loadChartData(scope, loader) {
     const requestId = ++chartRequestId;
+    const context = chartState[scope];
 
-    elements.modalChartStatus.textContent =
-        "Cargando historial...";
+    context.status.textContent = "Cargando historial...";
+    context.data = [];
 
-    activeChartData = [];
-
-    destroyCharts();
+    destroyCharts(scope);
 
     try {
-        const records = await DollarData.loadEntityChartData(entityId);
+        const records = await loader();
 
-        // Ignore responses from an entity that is no longer selected.
+        // Ignore responses from a chart that is no longer selected.
         if (requestId !== chartRequestId) {
             return;
         }
 
-        activeChartData = records;
+        context.data = records;
+        context.period = "all";
 
-        activeChartPeriod = "all";
+        updateChartPeriodButtons("all", scope);
 
-        updateChartPeriodButtons("all");
-
-        renderHistoricalCharts();
+        renderHistoricalCharts(scope);
 
     } catch (error) {
         if (requestId !== chartRequestId) {
             return;
         }
 
-        elements.modalChartStatus.textContent =
-            "No se pudo cargar el historial.";
+        context.status.textContent = "No se pudo cargar el historial.";
 
         console.error("Historical charts error:", error);
     }
+}
+
+
+function loadModalChartData(entityId) {
+    return loadChartData(
+        "entity",
+        () => DollarData.loadEntityChartData(entityId)
+    );
+}
+
+
+function loadOfficialChartData() {
+    return loadChartData(
+        "official",
+        () => DollarData.loadOfficialChartData()
+    );
 }
 
 
@@ -2021,19 +2294,21 @@ async function loadModalChartData(entityId) {
    ========================================================= */
 
 function initializeChartPeriodButtons() {
-    elements.chartPeriodButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            const selectedPeriod = button.dataset.period;
+    Object.entries(chartState).forEach(([scope, context]) => {
+        context.periodButtons.forEach(button => {
+            button.addEventListener("click", () => {
+                const selectedPeriod = button.dataset.period;
 
-            activeChartPeriod = selectedPeriod;
+                context.period = selectedPeriod;
 
-            updateChartPeriodButtons(selectedPeriod);
+                updateChartPeriodButtons(selectedPeriod, scope);
 
-            renderHistoricalCharts();
+                renderHistoricalCharts(scope);
+            });
         });
-    });
 
-    updateChartPeriodButtons(activeChartPeriod);
+        updateChartPeriodButtons(context.period, scope);
+    });
 }
 
 

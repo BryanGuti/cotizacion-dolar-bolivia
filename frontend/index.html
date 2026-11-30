@@ -12,7 +12,7 @@
 
     <title>Dólar Bolivia | Cotizaciones</title>
 
-    <link rel="stylesheet" href="./css/styles.css?v=14">
+    <link rel="stylesheet" href="./css/styles.css?v=18">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,9 +22,9 @@
         rel="stylesheet"
     >
 
-    <script src="./js/data.js" defer></script>
+    <script src="./js/data.js?v=2" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" defer></script>
-    <script src="./js/app.js?v=10" defer></script>
+    <script src="./js/app.js?v=15" defer></script>
 </head>
 
 <body>
@@ -78,6 +78,16 @@
                             --
                         </span>
                     </div>
+
+                    <button
+                        type="button"
+                        class="official-rate__overlay"
+                        id="official-rate-open"
+                        aria-label="Ver historial de la cotización oficial del BCB"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-controls="official-modal"
+                    ></button>
 
                 </section>
 
@@ -317,7 +327,7 @@
                         Historial de cotizaciones
                     </h3>
 
-                    <div class="modal__chart-periods" role="group" aria-label="Período del historial">
+                    <div class="modal__chart-periods" role="group" aria-label="Período del historial" data-chart-scope="entity">
 
                         <button type="button" data-period="7d">
                             7 días
@@ -387,6 +397,119 @@
                     </button>
 
                 </div>
+
+            </div>
+        </div>
+
+        <!-- Official BCB history modal -->
+        <div
+            class="modal"
+            id="official-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="official-modal-title"
+            aria-hidden="true"
+            hidden
+        >
+            <div class="modal__backdrop" data-modal-close></div>
+
+            <div class="modal__container">
+
+                <div class="modal__header">
+
+                    <div>
+                        <span class="modal__eyebrow">
+                            HISTORIAL OFICIAL
+                        </span>
+
+                        <h2 class="modal__title" id="official-modal-title">
+                            Cotización oficial del BCB
+                        </h2>
+
+                        <time class="modal__date" id="official-modal-date">
+                            --
+                        </time>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="modal__close"
+                        id="official-modal-close"
+                        aria-label="Cerrar historial oficial"
+                    >
+                        &times;
+                    </button>
+
+                </div>
+
+                <section class="modal__section modal__history">
+
+                    <h3 class="modal__section-title">
+                        Historial de cotizaciones
+                    </h3>
+
+                    <div
+                        class="modal__chart-periods"
+                        role="group"
+                        aria-label="Período del historial oficial"
+                        data-chart-scope="official"
+                    >
+
+                        <button type="button" data-period="7d">
+                            7 días
+                        </button>
+
+                        <button type="button" data-period="30d">
+                            30 días
+                        </button>
+
+                        <button type="button" data-period="90d">
+                            90 días
+                        </button>
+
+                        <button type="button" data-period="6mo">
+                            6 meses
+                        </button>
+
+                        <button type="button" data-period="1y">
+                            1 año
+                        </button>
+
+                        <button type="button" data-period="all" class="is-active">
+                            Todo
+                        </button>
+
+                    </div>
+
+                    <p id="official-chart-status" class="modal__chart-status" aria-live="polite">
+                        Cargando historial...
+                    </p>
+
+                    <div class="modal__chart-container">
+                        <h4>Evolución de la cotización oficial</h4>
+
+                        <div class="modal__chart-canvas">
+                            <canvas id="official-rates-chart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="modal__chart-container">
+                        <h4>Variación diaria (Bs.)</h4>
+
+                        <div class="modal__chart-canvas">
+                            <canvas id="official-money-chart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="modal__chart-container">
+                        <h4>Variación diaria (%)</h4>
+
+                        <div class="modal__chart-canvas">
+                            <canvas id="official-percentage-chart"></canvas>
+                        </div>
+                    </div>
+
+                </section>
 
             </div>
         </div>
