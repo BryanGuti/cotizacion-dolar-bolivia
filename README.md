@@ -172,6 +172,9 @@ Contiene las pruebas automatizadas destinadas a comprobar el comportamiento de l
 Contiene los recursos del frontend estático y el archivo de datos utilizado para consultar las cotizaciones actuales.
 El panel abre con los datos más recientes y permite consultar fechas históricas usando únicamente registros guardados; si una entidad no tiene registro para la fecha elegida, se indica que no hay cotización disponible.
 
+- El selector **Comprar/Vender** define la operación y determina el orden y la agrupación de las entidades; la lista siempre aparece agrupada por diferencia y cada valor muestra su etiqueta **Compra** o **Venta**.
+- El selector **Bs./%** del encabezado alterna el formato de las diferencias mostradas en cada valor.
+- El calendario de fechas es el mismo en todas las resoluciones: en móvil ocupa el ancho de los filtros y en desktop se ajusta al ancho del botón de fecha.
 - El botón **Calcular** de los filtros abre un modal con la calculadora completa: dos bancos, monto en dólares, tipo de operación y resultados frente al otro banco y al BCB. El botón **Comparar esta entidad** del detalle abre el mismo modal con esa entidad preseleccionada.
 
 **`frontend/data/history/`**

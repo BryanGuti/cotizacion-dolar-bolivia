@@ -8,7 +8,6 @@ const state = {
     currentData: null,
     operation: "buy",
     display: "money",
-    grouping: "grouped",
     isLoading: false
 };
 
@@ -55,10 +54,6 @@ const elements = {
 
     displayButtons: document.querySelectorAll(
         '[data-mode-toggle="display"]'
-    ),
-
-    groupingButton: document.querySelector(
-        '[data-mode-toggle="grouping"]'
     ),
 
     compareOpen: document.getElementById("compare-open"),
@@ -537,6 +532,26 @@ function renderOfficialRate() {
    6. ENTITY CARD
    ========================================================= */
 
+function renderEntityRate(entity, rateType, relevantRate, relevantRateClass) {
+    const isRelevant = relevantRate === rateType;
+    const label = rateType === "buy" ? "Compra" : "Venta";
+
+    return `
+                <div class="entity-rate ${isRelevant ? relevantRateClass : ""}">
+
+                    <span class="entity-rate__label">${label}</span>
+
+                    <span class="entity-rate__value">
+                        ${formatRate(entity[rateType])}
+                    </span>
+
+                    ${renderDifference(entity, rateType)}
+
+                </div>
+    `;
+}
+
+
 function renderEntity(entity, index) {
     if (entity.quoteAvailable === false) {
         return `
@@ -595,33 +610,8 @@ function renderEntity(entity, index) {
 
             <div class="entity-card__rates">
 
-                <div class="entity-rate ${
-                    relevantRate === "buy" ? relevantRateClass : ""
-                }">
-
-                    <span class="entity-rate__label">Compra</span>
-
-                    <span class="entity-rate__value">
-                        ${formatRate(entity.buy)}
-                    </span>
-
-                    ${renderDifference(entity, "buy")}
-
-                </div>
-
-                <div class="entity-rate ${
-                    relevantRate === "sell" ? relevantRateClass : ""
-                }">
-
-                    <span class="entity-rate__label">Venta</span>
-
-                    <span class="entity-rate__value">
-                        ${formatRate(entity.sell)}
-                    </span>
-
-                    ${renderDifference(entity, "sell")}
-
-                </div>
+                ${renderEntityRate(entity, "buy", relevantRate, relevantRateClass)}
+                ${renderEntityRate(entity, "sell", relevantRate, relevantRateClass)}
 
             </div>
 
@@ -653,7 +643,7 @@ function escapeHTML(value) {
    8. ENTITY LIST
    ========================================================= */
 
-function getGroupingDifference(entity) {
+function getRelevantDifference(entity) {
     const relevantRate = state.operation === "buy"
         ? "sell"
         : "buy";
@@ -667,7 +657,7 @@ function groupEntitiesByDifference(entities) {
     const groupsByDifference = new Map();
 
     entities.forEach((entity, index) => {
-        const difference = getGroupingDifference(entity);
+        const difference = getRelevantDifference(entity);
         const key = difference === null
             ? "unavailable"
             : difference.toFixed(2);
@@ -727,13 +717,9 @@ function renderEntityList() {
         return;
     }
 
-    elements.entityItems.innerHTML = state.grouping === "grouped"
-        ? groupEntitiesByDifference(sortedEntities)
-            .map(group => renderEntityGroup(group))
-            .join("")
-        : sortedEntities
-            .map((entity, index) => renderEntity(entity, index))
-            .join("");
+    elements.entityItems.innerHTML = groupEntitiesByDifference(sortedEntities)
+        .map(group => renderEntityGroup(group))
+        .join("");
     elements.entityList.setAttribute("aria-busy", "false");
 }
 
@@ -990,39 +976,36 @@ function handleModalKeyboard(event) {
    9. CONTROL BUTTONS
    ========================================================= */
 
-function updateModeButtons() {
-    const operationLabel = state.operation === "buy"
-        ? "Comprar"
-        : "Vender";
-    const displayLabel = state.display === "money" ? "Bs." : "%";
-    const displayDescription = state.display === "money"
-        ? "bolivianos"
-        : "porcentaje";
-    const groupingLabel = state.grouping === "grouped"
-        ? "Agrupados"
-        : "Todos";
+function setModeButtonState(button, active, action) {
+    const label = button.textContent.trim();
 
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.setAttribute(
+        "aria-label",
+        active
+            ? `${label}: ${action} activa`
+            : `${label}: activar ${action}`
+    );
+}
+
+
+function updateModeButtons() {
     elements.operationButtons.forEach(button => {
-        button.textContent = operationLabel;
-        button.setAttribute(
-            "aria-label",
-            `Operación actual: ${operationLabel}. Activar para cambiar.`
+        setModeButtonState(
+            button,
+            button.dataset.operation === state.operation,
+            "operación"
         );
     });
 
     elements.displayButtons.forEach(button => {
-        button.textContent = displayLabel;
-        button.setAttribute(
-            "aria-label",
-            `Formato actual: ${displayDescription}. Activar para cambiar.`
+        setModeButtonState(
+            button,
+            button.dataset.display === state.display,
+            "formato"
         );
     });
-
-    elements.groupingButton.textContent = groupingLabel;
-    elements.groupingButton.setAttribute(
-        "aria-label",
-        `Estado actual: ${groupingLabel}. Activar para cambiar.`
-    );
 }
 
 
@@ -1040,6 +1023,13 @@ function handleOperationChange(operation) {
 }
 
 
+function bindModeButtons(buttons, modeKey, handler) {
+    buttons.forEach(button => {
+        button.addEventListener("click", () => handler(button.dataset[modeKey]));
+    });
+}
+
+
 function handleDisplayChange(display) {
     if (!["money", "percentage"].includes(display)) {
         return;
@@ -1054,20 +1044,6 @@ function handleDisplayChange(display) {
         if (activeModal === elements.modal && activeModalEntity) {
             renderModalDetails(activeModalEntity);
         }
-    }
-}
-
-
-function handleGroupingChange(grouping) {
-    if (!["all", "grouped"].includes(grouping)) {
-        return;
-    }
-
-    state.grouping = grouping;
-    updateModeButtons();
-
-    if (state.data) {
-        renderEntityList();
     }
 }
 
@@ -1516,25 +1492,16 @@ async function initializeDashboard() {
 
 function initializeEventListeners() {
 
-    elements.operationButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            handleOperationChange(state.operation === "buy" ? "sell" : "buy");
-        });
-    });
-
-    elements.displayButtons.forEach(button => {
-        button.addEventListener("click", () => {
-            handleDisplayChange(
-                state.display === "money" ? "percentage" : "money"
-            );
-        });
-    });
-
-    elements.groupingButton.addEventListener("click", () => {
-        handleGroupingChange(
-            state.grouping === "grouped" ? "all" : "grouped"
-        );
-    });
+    bindModeButtons(
+        elements.operationButtons,
+        "operation",
+        handleOperationChange
+    );
+    bindModeButtons(
+        elements.displayButtons,
+        "display",
+        handleDisplayChange
+    );
 
     elements.compareOpen.addEventListener("click", () => {
         openCompareModal();
