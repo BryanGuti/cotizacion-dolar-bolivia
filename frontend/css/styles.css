@@ -487,3 +487,22 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--color-primary)}
 .entity-card.is-reordering{position:relative;z-index:2;will-change:transform}
 @keyframes display-value-flash{0%{opacity:.35;transform:translateY(-2px)}40%{color:var(--accent-official);background:rgba(180,154,255,.2);box-shadow:0 0 0 3px rgba(180,154,255,.16)}100%{opacity:1;transform:none}}
 .is-display-updated{display:inline-block;animation:display-value-flash 520ms ease-out}
+.modal--calculator .modal__container{max-width:720px}
+.calculator__controls{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:18px}
+.calculator__controls [hidden]{display:none}
+.calculator__switches{grid-column:1/-1;display:grid;gap:10px}
+.calculator__switch{--switch-index:0;position:relative;isolation:isolate;width:100%;padding:3px}
+.calculator__switch::before{content:"";position:absolute;z-index:0;top:3px;bottom:3px;left:calc(3px + var(--switch-index) * ((100% - 10px)/2 + 4px));width:calc((100% - 10px)/2);border-radius:8px;background:var(--switch-accent);transition:left 400ms cubic-bezier(.2,.8,.2,1)}
+.calculator__switch--primary{--switch-accent:var(--accent-reference)}
+.calculator__switch--operation{--switch-accent:var(--color-text-secondary)}
+.calculator__switch .segmented-control__button{position:relative;z-index:1;min-height:40px}
+.calculator__switch .segmented-control__button.is-active{background:transparent}
+.calculator__switch--primary .segmented-control__button.is-active{color:#071421}
+.calculator__switch--operation .segmented-control__button.is-active{color:#080d18}
+.modal--calculator .calculation-card--featured{border-top-color:var(--color-primary)}
+.modal--calculator .comparison-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.modal--calculator .comparison-metrics-grid.is-single{grid-template-columns:minmax(0,1fr)}
+.modal--calculator .comparison-metrics-grid.is-single .calculation-card--featured{grid-column:1}
+@media (max-width:700px){.calculator__controls{grid-template-columns:minmax(0,1fr)}
+.modal--calculator .comparison-metrics-grid,.modal--calculator .comparison-metrics-grid.is-single{grid-template-columns:minmax(0,1fr)}
+}

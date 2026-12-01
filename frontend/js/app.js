@@ -51,24 +51,33 @@ const elements = {
     ),
     displayToggle: document.getElementById("entity-display-toggle"),
 
-    compareOpen: document.getElementById("compare-open"),
+    calculatorOpen: document.getElementById("compare-open"),
 
     modal: document.getElementById("entity-modal"),
     modalClose: document.getElementById("modal-close"),
-    modalCompare: document.getElementById("modal-compare"),
+    modalCalculate: document.getElementById("modal-compare"),
 
-    compareModal: document.getElementById("compare-modal"),
-    compareStatus: document.getElementById("compare-status"),
-    compareOfficial: document.getElementById("compare-official"),
-    compareDetails: document.getElementById("comparison-details"),
-    compareAmount: document.getElementById("usd-amount"),
-    compareHeading: document.getElementById("calculation-heading"),
-    compareSelects: [
-        document.getElementById("base-bank"),
-        document.getElementById("compare-bank"),
-    ],
-    compareOperationButtons: document.querySelectorAll(
-        "[data-compare-operation]"
+    calculatorModal: document.getElementById("compare-modal"),
+    calculatorStatus: document.getElementById("compare-status"),
+    calculatorResults: document.getElementById("comparison-results"),
+    calculatorDetails: document.getElementById("comparison-details"),
+    calculatorHeading: document.getElementById("calculation-heading"),
+    calculatorAmount: document.getElementById("usd-amount"),
+    calculatorEntityLabel: document.getElementById("calculator-entity-label"),
+    calculatorPrimarySelect: document.getElementById("base-bank"),
+    calculatorCompareSelect: document.getElementById("compare-bank"),
+    calculatorCompareField: document.getElementById("calculator-compare-field"),
+    calculatorModeButtons: document.querySelectorAll(
+        "button[data-calculator-mode]"
+    ),
+    calculatorModeSwitch: document.querySelector(
+        ".calculator__switch--primary"
+    ),
+    calculatorOperationButtons: document.querySelectorAll(
+        "button[data-calculator-operation]"
+    ),
+    calculatorOperationSwitch: document.querySelector(
+        ".calculator__switch--operation"
     ),
 
     officialOpen: document.getElementById("official-rate-open"),
@@ -783,7 +792,7 @@ let activeModalEntity = null;
 let previousFocusedElement = null;
 
 const modalTriggers = new Map([
-    [elements.compareModal, elements.compareOpen],
+    [elements.calculatorModal, elements.calculatorOpen],
     [elements.officialModal, elements.officialOpen],
 ]);
 
@@ -943,8 +952,8 @@ function closeActiveModal() {
         closeEntityModal();
     } else if (activeModal === elements.officialModal) {
         closeOfficialModal();
-    } else if (activeModal === elements.compareModal) {
-        closeCompareModal();
+    } else if (activeModal === elements.calculatorModal) {
+        closeCalculatorModal();
     }
 }
 
@@ -1006,7 +1015,7 @@ function closeOfficialModal({ restoreFocus = true } = {}) {
 }
 
 
-function compareModalEntity() {
+function openCalculatorFromEntity() {
     if (!activeModalEntity) {
         return;
     }
@@ -1014,8 +1023,8 @@ function compareModalEntity() {
     const entityId = activeModalEntity.id;
 
     closeEntityModal({ restoreFocus: false });
-    openCompareModal(entityId);
-    previousFocusedElement = elements.compareOpen;
+    openCalculatorModal(entityId);
+    previousFocusedElement = elements.calculatorOpen;
 }
 
 
@@ -1037,7 +1046,9 @@ function handleModalKeyboard(event) {
         'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
     );
 
-    const focusable = [...focusableElements];
+    const focusable = [...focusableElements].filter(
+        element => !element.closest("[hidden]")
+    );
 
     if (focusable.length === 0) {
         event.preventDefault();
@@ -1337,41 +1348,45 @@ function handleQuoteDateChange(event) {
    ========================================================= */
 
 /* =========================================================
-    9.1. COMPARE MODAL
+    9.1. CALCULATOR MODAL (Calcular / Comparar)
     ========================================================= */
 
-const compareState = {
+const calculatorState = {
+    mode: "calculate",
     operation: "buy",
-    selected: ["", ""],
+    primaryId: "",
+    compareId: "",
 };
 
-const compareRateFormatter = new Intl.NumberFormat("es-BO", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4
-});
 
-
-function formatCompareMoney(value) {
+function formatCalculatorAmount(value) {
     return Number.isFinite(value)
-        ? `${compareRateFormatter.format(value)} Bs.`
-        : "--";
+        ? `${numberFormatter.format(value)} USD`
+        : "-- USD";
 }
 
 
-function formatCompareSignedMoney(value) {
+function formatCalculatorMoney(value) {
+    return Number.isFinite(value)
+        ? `${numberFormatter.format(value)} Bs.`
+        : "-- Bs.";
+}
+
+
+function formatCalculatorSignedMoney(value) {
     if (!Number.isFinite(value)) {
-        return "--";
+        return "-- Bs.";
     }
 
     const sign = value > 0 ? "+" : value < 0 ? "−" : "";
 
-    return `${sign}${compareRateFormatter.format(Math.abs(value))} Bs.`;
+    return `${sign}${numberFormatter.format(Math.abs(value))} Bs.`;
 }
 
 
-function formatCompareSignedPercent(value) {
+function formatCalculatorSignedPercent(value) {
     if (!Number.isFinite(value)) {
-        return "--";
+        return "--%";
     }
 
     const sign = value > 0 ? "+" : value < 0 ? "−" : "";
@@ -1380,52 +1395,170 @@ function formatCompareSignedPercent(value) {
 }
 
 
-function populateCompareEntities(requestedEntityId) {
-    const hasRequestedEntity = state.currentData.entities.some(
-        entity => entity.id === requestedEntityId
+function getCalculatorEntities() {
+    return state.currentData?.entities.filter(
+        entity => entity.quoteAvailable !== false
+    ) ?? [];
+}
+
+
+function getCalculatorEntity(entityId) {
+    return getCalculatorEntities().find(
+        entity => entity.id === entityId
+    ) ?? null;
+}
+
+
+function parseCalculatorAmount() {
+    const rawValue = elements.calculatorAmount.value.trim();
+
+    if (!/^\d+(?:\.\d{1,2})?$/.test(rawValue)) {
+        return null;
+    }
+
+    const amount = Number(rawValue);
+
+    return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+
+function calculatorRateKey() {
+    return calculatorState.operation === "buy" ? "sell" : "buy";
+}
+
+
+function calculatorRateName() {
+    return calculatorState.operation === "buy" ? "venta" : "compra";
+}
+
+
+function calculatorOperationPhrase() {
+    return calculatorState.operation === "buy" ? "comprar" : "vender";
+}
+
+
+function updateCalculatorSwitch(switchElement, index) {
+    switchElement?.style.setProperty("--switch-index", String(index));
+}
+
+
+function updateCalculatorControls() {
+    elements.calculatorModeButtons.forEach(button => {
+        setModeButtonState(
+            button,
+            button.dataset.calculatorMode === calculatorState.mode,
+            "herramienta"
+        );
+    });
+
+    elements.calculatorOperationButtons.forEach(button => {
+        setModeButtonState(
+            button,
+            button.dataset.calculatorOperation === calculatorState.operation,
+            "operación"
+        );
+    });
+
+    updateCalculatorSwitch(
+        elements.calculatorModeSwitch,
+        calculatorState.mode === "compare" ? 1 : 0
+    );
+    updateCalculatorSwitch(
+        elements.calculatorOperationSwitch,
+        calculatorState.operation === "sell" ? 1 : 0
     );
 
-    elements.compareSelects.forEach((select, index) => {
-        select.replaceChildren(
-            new Option("Selecciona un banco", ""),
-            ...state.currentData.entities.map(
-                entity => new Option(entity.name, entity.id)
-            )
-        );
+    elements.calculatorCompareField.hidden =
+        calculatorState.mode !== "compare";
+    elements.calculatorEntityLabel.textContent =
+        calculatorState.mode === "compare"
+            ? "Banco principal"
+            : "Entidad";
+}
 
-        compareState.selected[index] =
-            index === 0 && hasRequestedEntity ? requestedEntityId : "";
-        select.value = compareState.selected[index];
+
+function updateCalculatorDuplicateOptions() {
+    [
+        elements.calculatorPrimarySelect,
+        elements.calculatorCompareSelect,
+    ].forEach((select, index) => {
+        const otherId = index === 0
+            ? calculatorState.compareId
+            : calculatorState.primaryId;
+
+        [...select.options].forEach(option => {
+            option.disabled =
+                Boolean(option.value) && option.value === otherId;
+        });
     });
 }
 
 
-function showCompareEntity(entity, index) {
-    const prefix = index === 0 ? "base-bank" : "compare-bank";
-
-    document.getElementById(`${prefix}-name`).textContent =
-        entity?.name ??
-        (index === 0 ? "Selecciona un banco" : "Selecciona otro banco");
-    document.getElementById(`${prefix}-buy`).textContent =
-        formatCompareMoney(entity?.buy);
-    document.getElementById(`${prefix}-sell`).textContent =
-        formatCompareMoney(entity?.sell);
-    document.getElementById(`${prefix}-buy`).classList.toggle(
-        "is-rate-active", compareState.operation === "sell"
-    );
-    document.getElementById(`${prefix}-sell`).classList.toggle(
-        "is-rate-active", compareState.operation === "buy"
-    );
+function createCalculatorOptions(entities, placeholder) {
+    return [
+        new Option(placeholder, ""),
+        ...entities.map(
+            entity => new Option(entity.name, entity.id)
+        ),
+    ];
 }
 
 
-function createComparisonCard({
-    category,
+function renderCalculatorEntityOptions(requestedEntityId = null) {
+    const entities = getCalculatorEntities();
+
+    elements.calculatorPrimarySelect.replaceChildren(
+        ...createCalculatorOptions(entities, "Selecciona una entidad")
+    );
+    elements.calculatorCompareSelect.replaceChildren(
+        ...createCalculatorOptions(entities, "Selecciona otra entidad")
+    );
+
+    calculatorState.primaryId = entities.some(
+        entity => entity.id === requestedEntityId
+    )
+        ? requestedEntityId
+        : entities[0]?.id ?? "";
+    calculatorState.compareId =
+        entities.find(entity => entity.id !== calculatorState.primaryId)?.id
+        ?? "";
+
+    elements.calculatorPrimarySelect.value = calculatorState.primaryId;
+    elements.calculatorCompareSelect.value = calculatorState.compareId;
+    updateCalculatorDuplicateOptions();
+}
+
+
+function setCalculatorMode(mode) {
+    if (!["calculate", "compare"].includes(mode)) {
+        return;
+    }
+
+    calculatorState.mode = mode;
+    updateCalculatorControls();
+    renderCalculator();
+}
+
+
+function setCalculatorOperation(operation) {
+    if (!["buy", "sell"].includes(operation)) {
+        return;
+    }
+
+    calculatorState.operation = operation;
+    updateCalculatorControls();
+    renderCalculator();
+}
+
+
+function createCalculatorCard({
+    eyebrow,
     title,
     value,
     formula,
     note,
     tone = "neutral",
+    category = "featured",
     featured = false
 }) {
     const card = document.createElement("article");
@@ -1433,13 +1566,9 @@ function createComparisonCard({
         `calculation-card calculation-card--${category}` +
         `${featured ? " calculation-card--featured" : ""}`;
 
-    const eyebrow = document.createElement("p");
-    eyebrow.className = "calculation-card__category";
-    eyebrow.textContent = category === "comparison"
-        ? "Diferencia entre bancos"
-        : category === "official"
-            ? "Frente al BCB"
-            : "Total estimado";
+    const eyebrowElement = document.createElement("p");
+    eyebrowElement.className = "calculation-card__category";
+    eyebrowElement.textContent = eyebrow;
 
     const heading = document.createElement("h3");
     heading.textContent = title;
@@ -1456,201 +1585,206 @@ function createComparisonCard({
     noteElement.className = "calculation-card__note";
     noteElement.textContent = note;
 
-    card.append(eyebrow, heading, number, explanation, noteElement);
+    card.append(eyebrowElement, heading, number, explanation, noteElement);
 
     return card;
 }
 
 
-function compareSignedTone(value, goodWhenPositive = true) {
-    if (Math.abs(value) < 0.000001) {
-        return "neutral";
-    }
-
-    return (value > 0) === goodWhenPositive ? "positive" : "negative";
+function renderCalculatorEmptyResult(message) {
+    elements.calculatorDetails.replaceChildren();
+    elements.calculatorHeading.hidden = true;
+    elements.calculatorStatus.textContent = message;
 }
 
 
-function renderComparison() {
+function renderCalculator() {
     if (!state.currentData) {
         return;
     }
 
-    const banks = compareState.selected.map(
-        id => state.currentData.entities.find(
-            entity => entity.id === id
-        ) ?? null
+    const amount = parseCalculatorAmount();
+    const primary = getCalculatorEntity(calculatorState.primaryId);
+    const comparing = calculatorState.mode === "compare";
+
+    elements.calculatorAmount.setAttribute(
+        "aria-invalid", String(amount === null)
+    );
+    elements.calculatorDetails.classList.toggle(
+        "is-single", !comparing || !getCalculatorEntity(calculatorState.compareId)
     );
 
-    banks.forEach(showCompareEntity);
-
-    const amount = elements.compareAmount.valueAsNumber;
-    const amountIsValid =
-        Number.isFinite(amount) &&
-        amount > 0 &&
-        elements.compareAmount.validity.valid;
-    const bothBanksSelected = Boolean(banks[0] && banks[1]);
-    const ready = amountIsValid && bothBanksSelected;
-    const buying = compareState.operation === "buy";
-    const operationName = buying ? "comprar" : "vender";
-    const operationRateName = buying ? "venta" : "compra";
-    const rateKey = buying ? "sell" : "buy";
-
-    elements.compareAmount.setAttribute(
-        "aria-invalid", String(!amountIsValid)
-    );
-    elements.compareHeading.textContent =
-        `Resultados para ${
-            amountIsValid ? compareRateFormatter.format(amount) : "--"
-        } USD · ${buying ? "Compra de dólares" : "Venta de dólares"}`;
-
-    if (!ready) {
-        elements.compareDetails.replaceChildren(
-            createComparisonCard({
-                category: "comparison",
-                title: "Diferencia en bolivianos",
-                value: "-- Bs.",
-                formula: "Elige dos bancos e ingresa una cantidad válida.",
-                note: "La diferencia se calculará para la operación seleccionada.",
-                featured: true,
-            }),
-            createComparisonCard({
-                category: "comparison",
-                title: "Diferencia porcentual",
-                value: "--%",
-                formula: "Se compara el resultado con el banco de referencia.",
-                note: "El signo positivo o negativo indicará si el otro banco resulta más conveniente.",
-                featured: true,
-            }),
-            ...banks.map((bank, index) => createComparisonCard({
-                category: index === 0 ? "base" : "compare",
-                title: bank
-                    ? `${bank.name}: total`
-                    : index === 0
-                        ? "Total del banco de referencia"
-                        : "Total del banco comparado",
-                value: "-- Bs.",
-                formula: `Cantidad USD × precio de ${operationRateName}.`,
-                note: `Precio usado al ${operationName} dólares: ${
-                    bank ? formatCompareMoney(bank[rateKey]) : "--"
-                }.`,
-            }))
+    if (amount === null) {
+        renderCalculatorEmptyResult(
+            "Ingresa un monto mayor que cero, con hasta 2 decimales."
         );
-        elements.compareStatus.textContent = !amountIsValid
-            ? "Ingresa una cantidad válida mayor que cero."
-            : "Selecciona dos bancos para calcular la comparación.";
         return;
     }
 
-    const [baseBank, comparedBank] = banks;
-    const baseRate = baseBank[rateKey];
-    const comparedRate = comparedBank[rateKey];
-    const baseTotal = baseRate * amount;
-    const comparedTotal = comparedRate * amount;
-    const differenceMoney = baseTotal - comparedTotal;
-    const differencePercent = baseTotal
-        ? differenceMoney / baseTotal * 100
-        : 0;
-    const comparisonTitle = buying
-        ? "Diferencia de costo"
-        : "Diferencia de dinero recibido";
-    const baseIsFavorable = buying
-        ? differenceMoney < 0
-        : differenceMoney > 0;
-    const comparisonMessage = Math.abs(differenceMoney) < 0.005
-        ? "Ambos bancos dan prácticamente el mismo resultado."
-        : baseIsFavorable
-            ? `${baseBank.name} conviene más: ${
-                buying ? "pagarías menos" : "recibirías más"
-            } para ${compareRateFormatter.format(amount)} USD.`
-            : `${comparedBank.name} conviene más: ${
-                buying ? "pagarías menos" : "recibirías más"
-            } para ${compareRateFormatter.format(amount)} USD.`;
+    elements.calculatorHeading.hidden = false;
+    elements.calculatorHeading.textContent =
+        `${comparing ? "Comparación" : "Resultado"} para ${formatCalculatorAmount(amount)}`;
 
-    elements.compareDetails.replaceChildren(
-        createComparisonCard({
-            category: "comparison",
-            title: comparisonTitle,
-            value: formatCompareSignedMoney(differenceMoney),
-            formula: `${formatCompareMoney(baseTotal)} del banco de referencia − ${formatCompareMoney(comparedTotal)} del banco comparado.`,
-            note: comparisonMessage,
-            tone: compareSignedTone(differenceMoney, !buying),
-            featured: true,
+    if (!primary) {
+        renderCalculatorEmptyResult("Selecciona una entidad para calcular.");
+        return;
+    }
+
+    const rateKey = calculatorRateKey();
+    const rateName = calculatorRateName();
+    const operationPhrase = calculatorOperationPhrase();
+    const primaryRate = primary[rateKey];
+    const primaryTotal = amount * primaryRate;
+    const formula =
+        `${formatCalculatorAmount(amount)} × ${formatCalculatorMoney(primaryRate)} ` +
+        `(${rateName} de ${primary.name}).`;
+
+    if (!comparing) {
+        const title = calculatorState.operation === "buy"
+            ? "Total a pagar"
+            : "Total a recibir";
+        const note = calculatorState.operation === "buy"
+            ? `Al ${operationPhrase} dólares, pagarías ${formatCalculatorMoney(primaryTotal)} en ${primary.name}.`
+            : `Al ${operationPhrase} dólares, recibirías ${formatCalculatorMoney(primaryTotal)} en ${primary.name}.`;
+
+        elements.calculatorDetails.replaceChildren(
+            createCalculatorCard({
+                eyebrow: "Resultado",
+                title,
+                value: formatCalculatorMoney(primaryTotal),
+                formula,
+                note,
+            })
+        );
+        elements.calculatorStatus.textContent =
+            `Cálculo listo con la cotización de ${primary.name} al ${rateName}.`;
+        return;
+    }
+
+    const compared = getCalculatorEntity(calculatorState.compareId);
+
+    if (!compared) {
+        elements.calculatorDetails.replaceChildren(
+            createCalculatorCard({
+                eyebrow: "Resultado",
+                title: calculatorState.operation === "buy"
+                    ? "Total a pagar"
+                    : "Total a recibir",
+                value: formatCalculatorMoney(primaryTotal),
+                formula,
+                note: `Selecciona otra entidad para comparar con ${primary.name}.`,
+            })
+        );
+        elements.calculatorStatus.textContent =
+            "Selecciona otra entidad para comparar.";
+        return;
+    }
+
+    const comparedRate = compared[rateKey];
+    const comparedTotal = amount * comparedRate;
+    const difference = comparedTotal - primaryTotal;
+    const differencePercent = primaryTotal
+        ? difference / primaryTotal * 100
+        : 0;
+    const buying = calculatorState.operation === "buy";
+    const sameResult = Math.abs(difference) < 0.005;
+    const differenceMessage = sameResult
+        ? `Ambas entidades dan prácticamente el mismo resultado al ${operationPhrase} dólares.`
+        : buying
+            ? difference > 0
+                ? `Pagarías ${formatCalculatorMoney(Math.abs(difference))} más en ${compared.name} que en ${primary.name}.`
+                : `Pagarías ${formatCalculatorMoney(Math.abs(difference))} menos en ${compared.name} que en ${primary.name}.`
+            : difference > 0
+                ? `Recibirías ${formatCalculatorMoney(Math.abs(difference))} más en ${compared.name} que en ${primary.name}.`
+                : `Recibirías ${formatCalculatorMoney(Math.abs(difference))} menos en ${compared.name} que en ${primary.name}.`;
+    const favorable = buying ? difference < 0 : difference > 0;
+
+    elements.calculatorDetails.replaceChildren(
+        createCalculatorCard({
+            eyebrow: "Diferencia",
+            title: buying
+                ? "Diferencia de costo"
+                : "Diferencia de dinero recibido",
+            value:
+                `${formatCalculatorSignedMoney(difference)} · ` +
+                `${formatCalculatorSignedPercent(differencePercent)}`,
+            formula:
+                `${formatCalculatorMoney(comparedTotal)} (${compared.name}) − ` +
+                `${formatCalculatorMoney(primaryTotal)} (${primary.name}).`,
+            note: differenceMessage,
+            tone: sameResult ? "neutral" : favorable ? "positive" : "negative",
         }),
-        createComparisonCard({
-            category: "comparison",
-            title: "Diferencia porcentual",
-            value: formatCompareSignedPercent(differencePercent),
-            formula: "La diferencia se calcula sobre el total del banco de referencia.",
-            note: comparisonMessage,
-            tone: compareSignedTone(differencePercent, !buying),
-            featured: true,
-        }),
-        createComparisonCard({
+        createCalculatorCard({
             category: "base",
-            title: `${baseBank.name}: total estimado`,
-            value: formatCompareMoney(baseTotal),
-            formula: `${compareRateFormatter.format(amount)} USD × ${formatCompareMoney(baseRate)} (${operationRateName}).`,
-            note: `Total estimado al ${operationName} dólares.`,
+            eyebrow: "Banco principal",
+            title: primary.name,
+            value: formatCalculatorMoney(primaryTotal),
+            formula:
+                `${formatCalculatorAmount(amount)} × ` +
+                `${formatCalculatorMoney(primaryRate)} (${rateName}).`,
+            note: `Total al ${operationPhrase} dólares en ${primary.name}.`,
             tone: "base",
         }),
-        createComparisonCard({
+        createCalculatorCard({
             category: "compare",
-            title: `${comparedBank.name}: total estimado`,
-            value: formatCompareMoney(comparedTotal),
-            formula: `${compareRateFormatter.format(amount)} USD × ${formatCompareMoney(comparedRate)} (${operationRateName}).`,
-            note: `Total estimado al ${operationName} dólares.`,
+            eyebrow: "Banco comparado",
+            title: compared.name,
+            value: formatCalculatorMoney(comparedTotal),
+            formula:
+                `${formatCalculatorAmount(amount)} × ` +
+                `${formatCalculatorMoney(comparedRate)} (${rateName}).`,
+            note: `Total al ${operationPhrase} dólares en ${compared.name}.`,
             tone: "compare",
         })
     );
 
-    elements.compareStatus.textContent =
-        `Comparación lista para ${compareRateFormatter.format(amount)} USD. El precio aplicado corresponde a ${buying ? "venta" : "compra"} del banco.`;
+    elements.calculatorStatus.textContent = differenceMessage;
 }
 
 
-function setCompareOperation(operation) {
-    if (!["buy", "sell"].includes(operation)) {
-        return;
-    }
-
-    compareState.operation = operation;
-
-    elements.compareOperationButtons.forEach(button => {
-        const active = button.dataset.compareOperation === operation;
-
-        button.classList.toggle("is-active", active);
-        button.setAttribute("aria-pressed", String(active));
-    });
-
-    renderComparison();
-}
-
-
-function openCompareModal(entityId = null) {
+function openCalculatorModal(entityId = null) {
     if (!state.currentData) {
-        elements.compareStatus.textContent =
-            "No hay cotizaciones disponibles para comparar.";
-        openModal(elements.compareModal);
+        updateCalculatorControls();
+        elements.calculatorStatus.textContent =
+            "No hay cotizaciones disponibles para calcular.";
+        openModal(elements.calculatorModal);
         return;
     }
 
-    compareState.operation = state.operation;
-    elements.compareOfficial.textContent = formatCompareMoney(
-        state.currentData.official.official_rate
-    );
-    populateCompareEntities(entityId);
-    setCompareOperation(compareState.operation);
-    openModal(elements.compareModal);
+    calculatorState.mode = "calculate";
+    calculatorState.operation = state.operation;
+    elements.calculatorAmount.value = "";
+    elements.calculatorAmount.removeAttribute("aria-invalid");
+    elements.calculatorDetails.replaceChildren();
+    elements.calculatorHeading.hidden = true;
+
+    renderCalculatorEntityOptions(entityId);
+    updateCalculatorControls();
+    openModal(elements.calculatorModal);
+    renderCalculator();
 }
 
 
-function closeCompareModal({ restoreFocus = true } = {}) {
-    if (activeModal !== elements.compareModal) {
+function closeCalculatorModal({ restoreFocus = true } = {}) {
+    if (activeModal !== elements.calculatorModal) {
         return;
     }
 
     closeModal({ restoreFocus });
+
+    elements.calculatorAmount.value = "";
+    elements.calculatorAmount.removeAttribute("aria-invalid");
+    elements.calculatorDetails.replaceChildren();
+    elements.calculatorHeading.hidden = true;
+    elements.calculatorStatus.textContent = "Ingresa un monto para calcular.";
+    elements.calculatorPrimarySelect.replaceChildren();
+    elements.calculatorCompareSelect.replaceChildren();
+
+    calculatorState.mode = "calculate";
+    calculatorState.operation = "buy";
+    calculatorState.primaryId = "";
+    calculatorState.compareId = "";
+    updateCalculatorControls();
 }
 
 
@@ -1748,8 +1882,8 @@ function initializeEventListeners() {
         handleDisplayChange
     );
 
-    elements.compareOpen.addEventListener("click", () => {
-        openCompareModal();
+    elements.calculatorOpen.addEventListener("click", () => {
+        openCalculatorModal();
     });
 
     elements.officialOpen.addEventListener("click", openOfficialModal);
@@ -1838,7 +1972,7 @@ function initializeEventListeners() {
         closeActiveModal
     );
 
-    elements.compareModal.querySelector(".modal__close").addEventListener(
+    elements.calculatorModal.querySelector(".modal__close").addEventListener(
         "click",
         closeActiveModal
     );
@@ -1848,7 +1982,7 @@ function initializeEventListeners() {
         closeActiveModal
     );
 
-    [elements.modal, elements.officialModal, elements.compareModal].forEach(modal => {
+    [elements.modal, elements.officialModal, elements.calculatorModal].forEach(modal => {
         modal.addEventListener("click", event => {
             if (event.target.matches("[data-modal-close]")) {
                 closeActiveModal();
@@ -1856,36 +1990,38 @@ function initializeEventListeners() {
         });
     });
 
-    elements.modalCompare.addEventListener(
+    elements.modalCalculate.addEventListener(
         "click",
-        compareModalEntity
+        openCalculatorFromEntity
     );
 
-    elements.compareSelects.forEach((select, index) => {
-        select.addEventListener("change", () => {
-            compareState.selected[index] = select.value;
-
-            if (
-                compareState.selected[0] &&
-                compareState.selected[0] === compareState.selected[1]
-            ) {
-                const alternative = state.currentData?.entities.find(
-                    entity => entity.id !== compareState.selected[index]
-                );
-                compareState.selected[1 - index] = alternative?.id ?? "";
-                elements.compareSelects[1 - index].value =
-                    compareState.selected[1 - index];
-            }
-
-            renderComparison();
+    elements.calculatorModeButtons.forEach(button => {
+        button.addEventListener("click", () => {
+            setCalculatorMode(button.dataset.calculatorMode);
         });
     });
 
-    elements.compareAmount.addEventListener("input", renderComparison);
-
-    elements.compareOperationButtons.forEach(button => {
+    elements.calculatorOperationButtons.forEach(button => {
         button.addEventListener("click", () => {
-            setCompareOperation(button.dataset.compareOperation);
+            setCalculatorOperation(button.dataset.calculatorOperation);
+        });
+    });
+
+    elements.calculatorAmount.addEventListener("input", renderCalculator);
+
+    [
+        elements.calculatorPrimarySelect,
+        elements.calculatorCompareSelect,
+    ].forEach((select, index) => {
+        select.addEventListener("change", () => {
+            if (index === 0) {
+                calculatorState.primaryId = select.value;
+            } else {
+                calculatorState.compareId = select.value;
+            }
+
+            updateCalculatorDuplicateOptions();
+            renderCalculator();
         });
     });
 
