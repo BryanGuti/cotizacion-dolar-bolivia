@@ -1765,6 +1765,11 @@ function openCalculatorModal(entityId = null) {
 }
 
 
+function openCompareModal(entityId = null) {
+    openCalculatorModal(entityId);
+}
+
+
 function closeCalculatorModal({ restoreFocus = true } = {}) {
     if (activeModal !== elements.calculatorModal) {
         return;
