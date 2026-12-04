@@ -67,6 +67,11 @@ class TestMain(unittest.TestCase):
                 return_value=(True, []),
             ),
             patch.object(main, "save_quote"),
+            patch.object(
+                main,
+                "_local_date",
+                return_value=self.quote["date"],
+            ),
         ]
 
         self.mocks = [
@@ -81,6 +86,7 @@ class TestMain(unittest.TestCase):
             self.get_scraper_mock,
             self.validate_mock,
             self.save_mock,
+            self.local_date_mock,
         ) = self.mocks
 
     def tearDown(self):
@@ -271,6 +277,210 @@ class TestMain(unittest.TestCase):
 
         self.scraper.assert_called_once()
         self.save_mock.assert_not_called()
+
+    def test_scraper_error_carries_forward_last_known_quote_for_today(self):
+        previous_quote = {
+            "date": "2026-11-23",
+            "captured_at": "2026-11-23T08:30:00-04:00",
+            "buy": 6.85,
+            "sell": 6.96,
+        }
+
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+        self.local_date_mock.return_value = "2026-11-24"
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=previous_quote,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=previous_quote,
+        ):
+            self.assertEqual(main.main(), 1)
+
+        self.scraper.assert_called_once()
+        self.save_mock.assert_called_once()
+
+        saved_entity, saved_quote = self.save_mock.call_args.args
+
+        self.assertEqual(saved_entity, self.entity)
+        self.assertEqual(saved_quote["date"], "2026-11-24")
+        self.assertEqual(
+            saved_quote["captured_at"],
+            previous_quote["captured_at"],
+        )
+        self.assertEqual(saved_quote["buy"], previous_quote["buy"])
+        self.assertEqual(saved_quote["sell"], previous_quote["sell"])
+
+    def test_carry_forward_prefers_latest_history_over_older_current(self):
+        stale_current = {
+            "date": "2026-11-21",
+            "captured_at": "2026-11-21T08:30:00-04:00",
+            "buy": 6.80,
+            "sell": 6.90,
+        }
+        latest_history = {
+            "date": "2026-11-23",
+            "captured_at": "2026-11-23T10:00:00-04:00",
+            "buy": 6.85,
+            "sell": 6.96,
+        }
+
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+        self.local_date_mock.return_value = "2026-11-24"
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=stale_current,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=latest_history,
+        ):
+            self.assertEqual(main.main(), 1)
+
+        self.save_mock.assert_called_once()
+
+        _, saved_quote = self.save_mock.call_args.args
+
+        self.assertEqual(saved_quote["date"], "2026-11-24")
+        self.assertEqual(saved_quote["buy"], latest_history["buy"])
+        self.assertEqual(saved_quote["sell"], latest_history["sell"])
+
+    def test_scraper_error_keeps_existing_same_day_quote(self):
+        current_quote = {
+            "date": self.quote["date"],
+            "captured_at": "2026-11-24T02:00:00-04:00",
+            "buy": 6.85,
+            "sell": 6.96,
+        }
+
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=current_quote,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+        ) as latest_history:
+            self.assertEqual(main.main(), 1)
+
+        self.save_mock.assert_not_called()
+        latest_history.assert_not_called()
+
+    def test_existing_history_quote_for_today_restores_current_without_overwrite(self):
+        stale_current = {
+            "date": "2026-11-23",
+            "captured_at": "2026-11-23T02:00:00-04:00",
+            "buy": 6.80,
+            "sell": 6.90,
+        }
+        today_history = {
+            "date": "2026-11-24",
+            "captured_at": "2026-11-24T02:00:00-04:00",
+            "buy": 6.85,
+            "sell": 6.96,
+        }
+
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=stale_current,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=today_history,
+        ), patch.object(
+            main,
+            "repair_quote_storage",
+            return_value=True,
+        ) as repair:
+            self.assertEqual(main.main(), 1)
+
+        self.save_mock.assert_not_called()
+        repair.assert_called_once_with("bisa", "2026-11-24")
+
+    def test_missing_current_quote_is_restored_from_history_for_today(self):
+        today_history = {
+            "date": "2026-11-24",
+            "captured_at": "2026-11-24T02:00:00-04:00",
+            "buy": 6.85,
+            "sell": 6.96,
+        }
+
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=None,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=today_history,
+        ), patch.object(
+            main,
+            "repair_quote_storage",
+            return_value=True,
+        ) as repair:
+            self.assertEqual(main.main(), 1)
+
+        self.save_mock.assert_not_called()
+        repair.assert_called_once_with("bisa", "2026-11-24")
+
+    def test_scraper_error_without_previous_quote_does_not_save(self):
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=None,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=None,
+        ):
+            self.assertEqual(main.main(), 1)
+
+        self.save_mock.assert_not_called()
+
+    def test_successful_older_quote_is_also_carried_forward_to_today(self):
+        older_quote = {
+            **self.quote,
+            "date": "2026-11-23",
+            "captured_at": "2026-11-23T08:30:00-04:00",
+        }
+
+        self.scraper.return_value = older_quote
+        self.local_date_mock.return_value = "2026-11-24"
+
+        with patch.object(
+            main,
+            "get_current_record",
+            return_value=older_quote,
+        ), patch.object(
+            main,
+            "get_latest_history_record",
+            return_value=older_quote,
+        ):
+            self.assertEqual(main.main(), 0)
+
+        self.assertEqual(self.save_mock.call_count, 2)
+
+        first_saved_quote = self.save_mock.call_args_list[0].args[1]
+        carried_quote = self.save_mock.call_args_list[1].args[1]
+
+        self.assertEqual(first_saved_quote["date"], "2026-11-23")
+        self.assertEqual(carried_quote["date"], "2026-11-24")
+        self.assertEqual(carried_quote["buy"], older_quote["buy"])
+        self.assertEqual(carried_quote["sell"], older_quote["sell"])
 
     def test_transient_connection_error_retries_and_succeeds(self):
         self.scraper.side_effect = [

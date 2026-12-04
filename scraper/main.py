@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -19,11 +20,17 @@ from scraper.utils.validators import (
     VALID_ENTITY_TYPES,
     validate_quote,
 )
-from scraper.utils.storage import get_current_record, save_quote
+from scraper.utils.storage import (
+    get_current_record,
+    get_latest_history_record,
+    repair_quote_storage,
+    save_quote,
+)
 
 logger = get_logger(__name__)
 
 SCRAPE_MAX_ATTEMPTS = len(SCRAPE_RETRY_DELAYS_SECONDS) + 1
+TIMEZONE = ZoneInfo("America/La_Paz")
 
 
 def describe_error(error: Exception) -> str:
@@ -42,6 +49,147 @@ def describe_error(error: Exception) -> str:
         return f"dato o respuesta inválida: {error}"
     detail = str(error).strip()
     return f"{type(error).__name__}: {detail}" if detail else type(error).__name__
+
+
+def _local_date() -> str:
+    """Return the current date in Bolivia's timezone."""
+
+    return datetime.now(TIMEZONE).date().isoformat()
+
+
+def _build_carried_forward_quote(
+    entity: dict,
+    record: dict,
+    quote_date: str,
+) -> dict:
+    """Build a quote for quote_date using the last known rates."""
+
+    quote = {
+        "date": quote_date,
+        "captured_at": (
+            record.get("captured_at")
+            or datetime.now(TIMEZONE).isoformat()
+        ),
+    }
+
+    if entity.get("type") == "central_bank":
+        quote["official_rate"] = record["official_rate"]
+
+    elif entity.get("type") == "commercial_bank":
+        quote["buy"] = record["buy"]
+        quote["sell"] = record["sell"]
+
+    else:
+        raise ValueError(
+            f"Unsupported entity type: {entity.get('type')!r}"
+        )
+
+    return quote
+
+
+def ensure_quote_for_today(entity: dict) -> bool:
+    """
+    Keep a quotation available for the current date.
+
+    If the entity has no quotation for today, reuse the last known rates
+    and store them with today's date. An existing quotation for today is
+    never replaced, so a successful earlier update survives later outages.
+
+    Returns:
+        True if a carried-forward quotation was saved.
+        False if today's quotation already existed or no previous
+        quotation is available.
+
+    Raises:
+        RuntimeError if today's quotation exists in history but cannot be
+        restored, or if the carried-forward quotation cannot be saved.
+    """
+
+    entity_id = entity["id"]
+    entity_name = entity["name"]
+    today = _local_date()
+
+    current_record = get_current_record(entity_id)
+
+    if current_record is not None and current_record["date"] >= today:
+        return False
+
+    latest_record = get_latest_history_record(entity_id)
+
+    if latest_record is not None and latest_record["date"] >= today:
+        # Today's quotation is already in history, but current.json is
+        # missing or outdated. Restore it without replacing the stored
+        # values with an older quotation.
+        if (
+            latest_record["date"] == today
+            and not repair_quote_storage(entity_id, today)
+        ):
+            raise RuntimeError(
+                "No se pudo restaurar la cotización de hoy desde el "
+                f"historial de {entity_id}."
+            )
+
+        return False
+
+    known_records = [
+        record
+        for record in (current_record, latest_record)
+        if record is not None
+    ]
+
+    previous_record = (
+        max(
+            known_records,
+            key=lambda record: (
+                record["date"],
+                record.get("captured_at") or "",
+            ),
+        )
+        if known_records
+        else None
+    )
+
+    if previous_record is None:
+        logger.warning(
+            "[CARRY-FORWARD] No previous quotation is available for "
+            "%s (%s); today's quotation cannot be kept.",
+            entity_name,
+            entity_id,
+        )
+        return False
+
+    quote = _build_carried_forward_quote(
+        entity,
+        previous_record,
+        today,
+    )
+
+    logger.warning(
+        "[CARRY-FORWARD] No quotation for %s (%s) on %s; reusing "
+        "the last known values from %s.",
+        entity_name,
+        entity_id,
+        today,
+        previous_record["date"],
+    )
+
+    if not process_quote(entity, quote):
+        raise RuntimeError(
+            "No se pudo guardar la cotización de continuidad de "
+            f"{entity_id} para {today}."
+        )
+
+    logger.log(
+        SUCCESS_LEVEL,
+        "[CARRIED FORWARD] %s (%s) now has a quotation for %s using "
+        "values from %s.",
+        entity_name,
+        entity_id,
+        today,
+        previous_record["date"],
+    )
+
+    return True
 
 
 def _retry_after_seconds(error: requests.HTTPError) -> float | None:
@@ -356,6 +504,8 @@ def log_execution_summary(
     failed: int,
     total: int,
     updated_today: int = 0,
+    carried_forward: int = 0,
+    continuity_failed: int = 0,
 ) -> None:
     """Display a summary of the scraping execution."""
 
@@ -370,13 +520,15 @@ def log_execution_summary(
     logger.info("Not implemented:          %d", pending)
     logger.info("Failed:                   %d", failed)
     logger.info("Updated today:            %d", updated_today)
+    logger.info("Carried forward today:    %d", carried_forward)
+    logger.info("Continuity failed:        %d", continuity_failed)
 
     logger.info(separator)
 
-    if failed:
+    if failed or continuity_failed:
         logger.error(
             "Execution finished with %d failure(s).",
-            failed,
+            failed + continuity_failed,
         )
 
     elif pending:
@@ -412,6 +564,8 @@ def main() -> int:
     pending_count = 0
     failed_count = 0
     updated_today_count = 0
+    carried_forward_count = 0
+    continuity_failed_count = 0
 
     for entity in ENTITIES:
         entity_id = entity["id"]
@@ -438,10 +592,9 @@ def main() -> int:
             )
 
             failed_count += 1
-            continue
 
         # Check whether an individual scraper is implemented.
-        if not has_scraper(entity_id):
+        elif not has_scraper(entity_id):
             logger.warning(
                 "[PENDING] %s (%s): scraper not implemented yet.",
                 entity_name,
@@ -449,66 +602,86 @@ def main() -> int:
             )
 
             pending_count += 1
-            continue
 
-        # Retrieve and execute the entity-specific scraper.
-        try:
-            scraper = get_scraper(entity_id)
+        else:
+            # Retrieve and execute the entity-specific scraper.
+            try:
+                scraper = get_scraper(entity_id)
 
-            logger.info(
-                "Fetching quotation from source for %s (%s)...",
-                entity_name,
-                entity_id,
-            )
-
-            quote = fetch_quote_with_retries(scraper, entity, source)
-
-        except Exception as exc:
-            logger.error(
-                "No se pudo obtener la cotización de %s (%s): %s",
-                entity_name,
-                entity_id,
-                describe_error(exc),
-            )
-
-            failed_count += 1
-            continue
-
-        # Validate and persist the quotation.
-        try:
-            previous_quote = get_current_record(entity_id)
-            changed_keys = changed_rate_keys(entity, previous_quote, quote)
-            changed_today = bool(changed_keys)
-            success = process_quote(entity, quote)
-
-        except Exception as exc:
-            logger.error(
-                "Error al procesar la cotización de %s (%s): %s",
-                entity_name,
-                entity_id,
-                describe_error(exc),
-            )
-
-            failed_count += 1
-            continue
-
-        if success:
-            processed_count += 1
-            if changed_today:
-                updated_today_count += 1
-                changes = ", ".join(
-                    f"{key}: {previous_quote[key]} → {quote[key]}"
-                    for key in changed_keys
-                )
-                logger.log(
-                    SUCCESS_LEVEL,
-                    "[UPDATED] %s (%s) changed today: %s",
+                logger.info(
+                    "Fetching quotation from source for %s (%s)...",
                     entity_name,
                     entity_id,
-                    changes,
                 )
-        else:
-            failed_count += 1
+
+                quote = fetch_quote_with_retries(scraper, entity, source)
+
+            except Exception as exc:
+                logger.error(
+                    "No se pudo obtener la cotización de %s (%s): %s",
+                    entity_name,
+                    entity_id,
+                    describe_error(exc),
+                )
+
+                failed_count += 1
+
+            else:
+                # Validate and persist the quotation.
+                try:
+                    previous_quote = get_current_record(entity_id)
+                    changed_keys = changed_rate_keys(
+                        entity,
+                        previous_quote,
+                        quote,
+                    )
+                    changed_today = bool(changed_keys)
+                    success = process_quote(entity, quote)
+
+                except Exception as exc:
+                    logger.error(
+                        "Error al procesar la cotización de %s (%s): %s",
+                        entity_name,
+                        entity_id,
+                        describe_error(exc),
+                    )
+
+                    failed_count += 1
+
+                else:
+                    if success:
+                        processed_count += 1
+                        if changed_today:
+                            updated_today_count += 1
+                            changes = ", ".join(
+                                f"{key}: {previous_quote[key]} → {quote[key]}"
+                                for key in changed_keys
+                            )
+                            logger.log(
+                                SUCCESS_LEVEL,
+                                "[UPDATED] %s (%s) changed today: %s",
+                                entity_name,
+                                entity_id,
+                                changes,
+                            )
+                    else:
+                        failed_count += 1
+
+        # Keep a quotation available for today even when the source fails,
+        # returns an older quotation date, or is temporarily unavailable.
+        try:
+            if ensure_quote_for_today(entity):
+                carried_forward_count += 1
+
+        except Exception as exc:
+            logger.error(
+                "No se pudo mantener una cotización para hoy de %s (%s): %s",
+                entity_name,
+                entity_id,
+                describe_error(exc),
+            )
+
+            continuity_failed_count += 1
 
     log_execution_summary(
         processed=processed_count,
@@ -516,9 +689,15 @@ def main() -> int:
         failed=failed_count,
         total=len(ENTITIES),
         updated_today=updated_today_count,
+        carried_forward=carried_forward_count,
+        continuity_failed=continuity_failed_count,
     )
 
-    return 1 if failed_count or pending_count else 0
+    return (
+        1
+        if failed_count or pending_count or continuity_failed_count
+        else 0
+    )
 
 
 if __name__ == "__main__":

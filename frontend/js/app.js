@@ -632,8 +632,8 @@ function renderEntity(entity, index) {
                     </div>
                 </div>
                 <div class="entity-card__rates" aria-hidden="true">
-                    <div class="entity-rate"><span class="entity-rate__label">Compra</span><span class="entity-rate__value">--</span></div>
-                    <div class="entity-rate"><span class="entity-rate__label">Venta</span><span class="entity-rate__value">--</span></div>
+                    <div class="entity-rate" data-rate-type="buy"><span class="entity-rate__label">Compra</span><span class="entity-rate__value">--</span></div>
+                    <div class="entity-rate" data-rate-type="sell"><span class="entity-rate__label">Venta</span><span class="entity-rate__value">--</span></div>
                 </div>
             </article>
         `;
@@ -648,6 +648,10 @@ function renderEntity(entity, index) {
     const relevantRateClass = relevantRate === "buy"
         ? "entity-rate--buy"
         : "entity-rate--sell";
+
+    const rateOrder = relevantRate === "buy"
+        ? ["buy", "sell"]
+        : ["sell", "buy"];
 
     return `
         <article
@@ -676,8 +680,16 @@ function renderEntity(entity, index) {
 
             <div class="entity-card__rates">
 
-                ${renderEntityRate(entity, "buy", relevantRate, relevantRateClass)}
-                ${renderEntityRate(entity, "sell", relevantRate, relevantRateClass)}
+                ${rateOrder
+                    .map(rateType =>
+                        renderEntityRate(
+                            entity,
+                            rateType,
+                            relevantRate,
+                            relevantRateClass
+                        )
+                    )
+                    .join("")}
 
             </div>
 
@@ -1287,13 +1299,122 @@ function animateCardReorder(previousPositions) {
 }
 
 
+let rateReorderAnimationTimeout = null;
+
+
+function clearRateReorderAnimations() {
+    if (rateReorderAnimationTimeout !== null) {
+        window.clearTimeout(rateReorderAnimationTimeout);
+        rateReorderAnimationTimeout = null;
+    }
+
+    elements.entityItems
+        .querySelectorAll(".entity-rate.is-rate-reordering")
+        .forEach(rate => {
+            rate.classList.remove("is-rate-reordering");
+            rate.style.transition = "";
+            rate.style.transform = "";
+        });
+}
+
+
+function captureRatePositions() {
+    const positions = new Map();
+
+    elements.entityItems
+        .querySelectorAll("[data-entity-id] .entity-rate[data-rate-type]")
+        .forEach(rate => {
+            const card = rate.closest("[data-entity-id]");
+
+            if (!card) {
+                return;
+            }
+
+            positions.set(
+                `${card.dataset.entityId}:${rate.dataset.rateType}`,
+                rate.getBoundingClientRect()
+            );
+        });
+
+    return positions;
+}
+
+
+function animateRateReorder(previousPositions) {
+    if (
+        previousPositions.size === 0 ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+        return;
+    }
+
+    const movedRates = [];
+
+    elements.entityItems
+        .querySelectorAll("[data-entity-id] .entity-rate[data-rate-type]")
+        .forEach(rate => {
+            const card = rate.closest("[data-entity-id]");
+
+            if (!card) {
+                return;
+            }
+
+            const previous = previousPositions.get(
+                `${card.dataset.entityId}:${rate.dataset.rateType}`
+            );
+
+            if (!previous) {
+                return;
+            }
+
+            const current = rate.getBoundingClientRect();
+            const dx = previous.left - current.left;
+
+            if (Math.abs(dx) < 1) {
+                return;
+            }
+
+            rate.style.transition = "none";
+            rate.style.transform = `translateX(${dx}px)`;
+            rate.classList.add("is-rate-reordering");
+            movedRates.push(rate);
+        });
+
+    if (movedRates.length === 0) {
+        return;
+    }
+
+    // Apply the starting offsets before enabling the transition.
+    void elements.entityItems.offsetHeight;
+
+    requestAnimationFrame(() => {
+        movedRates.forEach(rate => {
+            rate.style.transition =
+                `transform ${REORDER_ANIMATION_MS}ms cubic-bezier(.2,.8,.2,1)`;
+            rate.style.transform = "translateX(0)";
+        });
+    });
+
+    rateReorderAnimationTimeout = window.setTimeout(() => {
+        movedRates.forEach(rate => {
+            rate.classList.remove("is-rate-reordering");
+            rate.style.transition = "";
+            rate.style.transform = "";
+        });
+        rateReorderAnimationTimeout = null;
+    }, REORDER_ANIMATION_MS + 60);
+}
+
+
 function handleOperationChange(operation) {
     if (!["buy", "sell"].includes(operation)) {
         return;
     }
 
     clearCardReorderAnimations();
+    clearRateReorderAnimations();
     const previousPositions = captureCardPositions();
+    const previousRatePositions = captureRatePositions();
 
     state.operation = operation;
     updateModeButtons();
@@ -1301,6 +1422,7 @@ function handleOperationChange(operation) {
     if (state.data) {
         renderEntityList();
         animateCardReorder(previousPositions);
+        animateRateReorder(previousRatePositions);
     }
 }
 
@@ -1361,6 +1483,7 @@ function applyQuoteDate(selectedDate) {
     }
 
     clearCardReorderAnimations();
+    clearRateReorderAnimations();
     const previousPositions = captureCardPositions();
 
     elements.quoteDateStatus.textContent = "";

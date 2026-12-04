@@ -216,8 +216,8 @@ def _update_current(record: dict) -> bool:
     return True
 
 
-def _history_file_path(entity_id: str, year: str) -> Path:
-    """Return the historical file path for an entity and year."""
+def _validate_entity_id(entity_id: str) -> str:
+    """Validate and return a safe entity identifier."""
 
     if (
         not isinstance(entity_id, str)
@@ -226,6 +226,14 @@ def _history_file_path(entity_id: str, year: str) -> Path:
         or entity_id in {".", ".."}
     ):
         raise ValueError(f"Invalid entity ID: {entity_id!r}")
+
+    return entity_id
+
+
+def _history_file_path(entity_id: str, year: str) -> Path:
+    """Return the historical file path for an entity and year."""
+
+    _validate_entity_id(entity_id)
 
     if (
         not isinstance(year, str)
@@ -364,6 +372,37 @@ def get_history_record(
             return record
 
     return None
+
+
+def get_latest_history_record(entity_id: str) -> dict | None:
+    """Retrieve an entity's most recent historical record."""
+
+    _validate_entity_id(entity_id)
+
+    latest_record = None
+
+    for history_file in HISTORY_DIR.glob(f"*/{entity_id}.jsonl"):
+        if not history_file.is_file():
+            continue
+
+        for record in _read_history(history_file):
+            if latest_record is None:
+                latest_record = record
+                continue
+
+            record_key = (
+                record["date"],
+                record.get("captured_at") or "",
+            )
+            latest_key = (
+                latest_record["date"],
+                latest_record.get("captured_at") or "",
+            )
+
+            if record_key > latest_key:
+                latest_record = record
+
+    return latest_record
 
 
 def repair_quote_storage(

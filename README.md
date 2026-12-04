@@ -56,7 +56,8 @@ El proceso de recopilación sigue las siguientes etapas:
 3. **Procesamiento:** se extraen los valores necesarios y se convierten a una representación numérica normalizada.
 4. **Validación:** se comprueba que la información tenga una estructura correcta, fechas válidas y cotizaciones numéricas positivas y finitas.
 5. **Almacenamiento:** las cotizaciones válidas se guardan en el archivo de datos actuales y en el historial correspondiente.
-6. **Seguimiento:** el sistema registra el resultado del procesamiento de cada entidad para gestionar ejecuciones posteriores.
+6. **Continuidad diaria:** si una entidad no tiene una cotización para la fecha actual, el sistema reutiliza su último valor válido y lo guarda con la fecha de hoy. Así se mantienen disponibles las diferencias y los gráficos aunque la fuente falle, no publique datos o entregue una fecha anterior. Si ya existe una cotización del día, no se reemplaza, por lo que se conserva la última actualización real.
+7. **Seguimiento:** el sistema registra el resultado del procesamiento de cada entidad para gestionar ejecuciones posteriores.
 
 Cada entidad dispone de un scraper independiente. Por ello, un problema al consultar una fuente no impide necesariamente que las demás entidades sean procesadas.
 
@@ -157,7 +158,7 @@ Contiene las herramientas compartidas por el sistema.
 
 **`scripts/update_exchange_rates.sh`**
 
-Activa `.venv` y ejecuta `python -m scraper.main`. Un error en una entidad conserva su cotización válida previa; el runner sigue con los demás bancos y con el flujo Git, y al final deja un estado de error visible. Solo si detecta cambios en `frontend/data/` ejecuta el flujo Git; entonces agrega toda `frontend/`, crea un commit `Update Data (AAAA-MM-DD HH:MM:SS)` y hace push. Así también publica cambios manuales de HTML, CSS y JavaScript cuando coincide con una actualización de datos. El scraper registra `captured_at` y `updated_at`, por lo que esos cambios de timestamp también cuentan aunque las tasas sean iguales. Toda la salida estándar y de error de la ejecución, incluidos scraper y Git, se anexa a `logs/AAAA-MM-DD.log`, cuyos permisos quedan restringidos al usuario local. Cada ejecución queda delimitada por fecha, hora, PID y estado de salida. La carpeta `logs/` está excluida de Git.
+Activa `.venv` y ejecuta `python -m scraper.main`. Un error en una entidad conserva su cotización válida previa; si además no existe una cotización para hoy, reutiliza el último valor conocido con la fecha actual. El runner sigue con los demás bancos y con el flujo Git, y al final deja un estado de error visible cuando la fuente falló. Solo si detecta cambios en `frontend/data/` ejecuta el flujo Git; entonces agrega toda `frontend/`, crea un commit `Update Data (AAAA-MM-DD HH:MM:SS)` y hace push. Así también publica cambios manuales de HTML, CSS y JavaScript cuando coincide con una actualización de datos. El scraper registra `captured_at` y `updated_at`, por lo que esos cambios de timestamp también cuentan aunque las tasas sean iguales. Toda la salida estándar y de error de la ejecución, incluidos scraper y Git, se anexa a `logs/AAAA-MM-DD.log`, cuyos permisos quedan restringidos al usuario local. Cada ejecución queda delimitada por fecha, hora, PID y estado de salida. La carpeta `logs/` está excluida de Git.
 
 **`.github/workflows/`**
 
@@ -172,9 +173,10 @@ Contiene las pruebas automatizadas destinadas a comprobar el comportamiento de l
 Contiene los recursos del frontend estático y el archivo de datos utilizado para consultar las cotizaciones actuales.
 El panel abre con los datos más recientes y permite consultar fechas históricas usando únicamente registros guardados; si una entidad no tiene registro para la fecha elegida, se indica que no hay cotización disponible.
 
-- El selector **Comprar/Vender** define la operación y determina el orden y la agrupación de las entidades; la lista siempre aparece agrupada por diferencia y cada valor muestra su etiqueta **Compra** o **Venta**.
+- El selector **Comprar/Vender** define la operación y determina el orden y la agrupación de las entidades; la lista siempre aparece agrupada por diferencia y cada valor muestra su etiqueta **Compra** o **Venta**. En las tarjetas, el valor de la operación seleccionada se muestra atenuado para destacar el valor relevante de la operación contraria. Ese valor relevante ocupa siempre la primera posición y, al cambiar de operación, se desplaza con la misma animación que las tarjetas.
 - El selector **Bs./%** del encabezado alterna el formato de las diferencias mostradas en cada valor.
 - El calendario de fechas es el mismo en todas las resoluciones: en móvil ocupa el ancho de los filtros y en desktop se ajusta al ancho del botón de fecha.
+- El detalle de cada banco indica **Actualizado** cuando la cotización actual fue capturada el día de referencia y **No actualizado** cuando solo se reutilizó un valor anterior. Los domingos y lunes se conserva el estado del sábado anterior.
 - El botón **Calcular** de los filtros abre un modal con la calculadora completa: dos bancos, monto en dólares, tipo de operación y resultados frente al otro banco y al BCB. El botón **Comparar esta entidad** del detalle abre el mismo modal con esa entidad preseleccionada.
 
 **`frontend/data/history/`**
@@ -269,7 +271,7 @@ Para ejecutar y publicar los datos desde el entorno virtual, utiliza:
 bash scripts/update_exchange_rates.sh
 ```
 
-El script solo inicia el flujo Git al detectar cambios en `frontend/data/`. En ese caso agrega toda la carpeta `frontend/`, para incluir también cambios manuales del sitio. Si falla la captura de una entidad, conserva su última cotización válida, registra un mensaje breve y continúa con las demás entidades y con el flujo Git. Después de completar Git, el script devuelve un estado de error para que el fallo del scraper quede visible en el log. No agrega los logs ni cambios fuera del frontend. Git debe tener configuradas credenciales que permitan hacer push.
+El script solo inicia el flujo Git al detectar cambios en `frontend/data/`. En ese caso agrega toda la carpeta `frontend/`, para incluir también cambios manuales del sitio. Si falla la captura de una entidad, conserva su última cotización válida y, cuando no hay una cotización del día, la replica con la fecha actual antes de continuar con las demás entidades y con el flujo Git. Después de completar Git, el script devuelve un estado de error para que el fallo del scraper quede visible en el log. No agrega los logs ni cambios fuera del frontend. Git debe tener configuradas credenciales que permitan hacer push.
 
 ## 9. Automation and deployment
 
@@ -336,7 +338,7 @@ Contiene la información actual almacenada para las entidades financieras.
 
 Este archivo permite que otros componentes del proyecto puedan consumir los datos sin tener que ejecutar nuevamente los scrapers.
 
-El sistema conserva la última cotización válida disponible para cada entidad. Una cotización antigua no reemplaza a otra más reciente.
+El sistema conserva la última cotización válida disponible para cada entidad. Una cotización antigua no reemplaza a otra más reciente. Cuando una entidad no tiene cotización para el día actual, se reutiliza el último valor conocido con la fecha de hoy y se conserva el `captured_at` original para mantener la trazabilidad; si ya existe una cotización del día, no se reemplaza.
 
 ### Historial de cotizaciones
 

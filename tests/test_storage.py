@@ -10,6 +10,7 @@ from scraper.config import HISTORY_DIR as CONFIGURED_HISTORY_DIR
 from scraper.utils.storage import (
     get_current_record,
     get_history_record,
+    get_latest_history_record,
     repair_quote_storage,
     save_quote,
 )
@@ -308,6 +309,40 @@ class TestStorage(unittest.TestCase):
 
         self.assertEqual(current["id"], "bisa")
         self.assertEqual(history["id"], "bisa")
+
+    def test_get_latest_history_record_returns_most_recent_date(self):
+        entity = self.make_entity()
+
+        save_quote(
+            entity,
+            self.make_quote(
+                date="2026-11-20",
+                buy="6.80",
+                sell="6.90",
+            ),
+        )
+        save_quote(
+            entity,
+            self.make_quote(
+                date="2026-11-24",
+                buy="6.85",
+                sell="6.96",
+            ),
+        )
+
+        latest_record = get_latest_history_record("bisa")
+
+        self.assertIsNotNone(latest_record)
+        self.assertEqual(latest_record["date"], "2026-11-24")
+        self.assertEqual(latest_record["buy"], 6.85)
+        self.assertEqual(latest_record["sell"], 6.96)
+
+    def test_get_latest_history_record_returns_none_without_history(self):
+        self.assertIsNone(get_latest_history_record("bisa"))
+
+    def test_get_latest_history_record_rejects_unsafe_entity_id(self):
+        with self.assertRaises(ValueError):
+            get_latest_history_record("../bisa")
 
     def test_repair_returns_false_when_both_records_are_missing(self):
         self.assertFalse(
