@@ -12,7 +12,7 @@
 
     <title>Dólar Bolivia | Cotizaciones</title>
 
-    <link rel="stylesheet" href="./css/styles.css?v=19">
+    <link rel="stylesheet" href="./css/styles.css?v=20">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,9 +22,9 @@
         rel="stylesheet"
     >
 
-    <script src="./js/data.js?v=2" defer></script>
+    <script src="./js/data.js?v=3" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" defer></script>
-    <script src="./js/app.js?v=16" defer></script>
+    <script src="./js/app.js?v=17" defer></script>
 </head>
 
 <body>
@@ -246,6 +246,13 @@
                         >
                             Entidad financiera
                         </h2>
+
+                        <span
+                            class="modal__status"
+                            id="modal-entity-status"
+                            role="status"
+                            hidden
+                        ></span>
 
                         <time
                             class="modal__date"

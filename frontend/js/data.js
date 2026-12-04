@@ -155,7 +155,103 @@ function processDashboardData(rawData) {
 
 
 /* =========================================================
-   6. ENTITY SORTING
+   6. UPDATE STATUS
+   ========================================================= */
+
+const BOLIVIA_TIME_ZONE = "America/La_Paz";
+
+function getISODateInTimeZone(date, timeZone) {
+    if (!date || typeof date.getTime !== "function") {
+        return null;
+    }
+
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(date);
+    const part = type =>
+        parts.find(item => item.type === type)?.value ?? "";
+
+    return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+
+function getUpdateReferenceDate(todayISO) {
+    const [year, month, day] = todayISO.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const weekDay = date.getUTCDay();
+
+    if (weekDay === 0) {
+        date.setUTCDate(date.getUTCDate() - 1);
+    } else if (weekDay === 1) {
+        date.setUTCDate(date.getUTCDate() - 2);
+    }
+
+    return date.toISOString().slice(0, 10);
+}
+
+
+function getLatestEntityRecordByDate(currentData, entityId, date) {
+    const records = currentData?.historyByEntity?.[entityId] ?? [];
+    const currentEntity = currentData?.entities?.find(
+        entity => entity.id === entityId
+    );
+    const candidates = records.filter(record => record.date === date);
+
+    if (currentEntity?.date === date) {
+        candidates.push({
+            date: currentEntity.date,
+            capturedAt: currentEntity.captured_at ?? null
+        });
+    }
+
+    return candidates.reduce((latest, record) => {
+        if (!latest) {
+            return record;
+        }
+
+        const latestTimestamp = Date.parse(latest.capturedAt ?? "") || 0;
+        const recordTimestamp = Date.parse(record.capturedAt ?? "") || 0;
+
+        return recordTimestamp >= latestTimestamp ? record : latest;
+    }, null);
+}
+
+
+function getEntityUpdateStatus(currentData, entityId, today = new Date()) {
+    const todayISO = getISODateInTimeZone(today, BOLIVIA_TIME_ZONE);
+    const referenceDate = todayISO
+        ? getUpdateReferenceDate(todayISO)
+        : null;
+    const record = referenceDate
+        ? getLatestEntityRecordByDate(currentData, entityId, referenceDate)
+        : null;
+    const capturedDate = record?.capturedAt
+        ? getISODateInTimeZone(
+            new Date(record.capturedAt),
+            BOLIVIA_TIME_ZONE
+        )
+        : null;
+    const updated = Boolean(
+        referenceDate && capturedDate === referenceDate
+    );
+
+    return {
+        updated,
+        referenceDate,
+        label: updated ? "Actualizado" : "No actualizado"
+    };
+}
+
+
+/* =========================================================
+   6.1 ENTITY SORTING
    ========================================================= */
 
 function sortEntities(entities, operation) {
@@ -657,6 +753,7 @@ window.DollarData = Object.freeze({
     loadDashboardData,
     selectDashboardDate,
     sortEntities,
+    getEntityUpdateStatus,
     loadEntityHistory,
     loadEntityChartData,
     loadOfficialChartData,

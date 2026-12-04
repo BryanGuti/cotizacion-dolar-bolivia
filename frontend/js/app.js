@@ -56,6 +56,7 @@ const elements = {
     modal: document.getElementById("entity-modal"),
     modalClose: document.getElementById("modal-close"),
     modalCalculate: document.getElementById("modal-compare"),
+    modalEntityStatus: document.getElementById("modal-entity-status"),
 
     calculatorModal: document.getElementById("compare-modal"),
     calculatorStatus: document.getElementById("compare-status"),
@@ -590,11 +591,17 @@ function renderOfficialRate() {
 
 function renderEntityRate(entity, rateType, relevantRate, relevantRateClass) {
     const isRelevant = relevantRate === rateType;
+    const isSelectedOperation = state.operation === rateType;
     const label = rateType === "buy" ? "Compra" : "Venta";
+    const rateClass = [
+        "entity-rate",
+        isRelevant ? relevantRateClass : "",
+        isSelectedOperation ? "entity-rate--dimmed" : ""
+    ].filter(Boolean).join(" ");
 
     return `
                 <div
-                    class="entity-rate ${isRelevant ? relevantRateClass : ""}"
+                    class="${rateClass}"
                     data-rate-type="${rateType}"
                 >
 
@@ -831,11 +838,39 @@ function setDailyChange(
 }
 
 
+function renderEntityUpdateStatus(entity) {
+    const element = elements.modalEntityStatus;
+
+    if (!element) {
+        return;
+    }
+
+    const status = DollarData.getEntityUpdateStatus(
+        state.currentData,
+        entity.id
+    );
+
+    element.textContent = status.label;
+    element.classList.toggle("modal__status--updated", status.updated);
+    element.classList.toggle("modal__status--stale", !status.updated);
+    element.title = status.referenceDate
+        ? `Cotización actual del ${formatDate(status.referenceDate)}`
+        : "Estado de la cotización actual";
+    element.setAttribute(
+        "aria-label",
+        `Estado de la cotización actual: ${status.label}`
+    );
+    element.hidden = false;
+}
+
+
 function renderModalDetails(entity, { animateDifferences = false } = {}) {
     const official = state.data.official;
 
     document.getElementById("modal-entity-name").textContent =
         entity.name;
+
+    renderEntityUpdateStatus(entity);
 
     const entityDate = document.getElementById("modal-entity-date");
 

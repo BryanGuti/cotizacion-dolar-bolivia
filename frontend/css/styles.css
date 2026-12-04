@@ -63,6 +63,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--color-primary)}
 .entity-rate{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
 .entity-rate__difference,.entity-rate__value{font-variant-numeric:tabular-nums;white-space:nowrap}
 .entity-rate__value{color:var(--color-text);font-size:14px;font-weight:700}
+.entity-rate--dimmed .entity-rate__value{color:var(--color-text-muted)!important}
 .entity-rate__difference{font-size:10px;font-weight:600}
 .difference--neutral{color:var(--color-text-muted)}
 .entity-rate--buy .entity-rate__value,.entity-rate--sell .entity-rate__value{color:var(--color-primary-hover)}
@@ -83,6 +84,11 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--color-primary)}
 .modal__eyebrow{color:var(--color-primary);font-size:10px;font-weight:700;letter-spacing:1px}
 .modal__title{margin-top:6px;color:var(--color-text);font-size:21px;font-weight:700}
 .modal__date{display:block;margin-top:5px;color:var(--color-text-muted);font-size:11px}
+.modal__status{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.01em}
+.modal__status[hidden]{display:none}
+.modal__status::before{content:"";width:6px;height:6px;flex-shrink:0;border-radius:50%;background:currentColor}
+.modal__status--updated{color:var(--color-positive);background:rgba(66,214,160,.13)}
+.modal__status--stale{color:var(--color-text-muted);background:rgba(154,169,189,.13)}
 .modal__close{width:34px;height:34px;flex-shrink:0;display:flex;background:var(--color-surface-hover);border:1px solid var(--color-border);border-radius:var(--radius-sm);color:var(--color-text-secondary);font-size:23px;transition:background var(--transition)}
 .modal__close:hover{background:#253247;color:var(--color-text)}
 .modal__section{margin-top:26px}
