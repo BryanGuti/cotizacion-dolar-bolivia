@@ -9,3 +9,4 @@
 {"date": "2026-12-02", "captured_at": "2026-12-02T18:00:06.398761-04:00", "id": "bisa", "name": "Banco BISA", "type": "commercial_bank", "buy": 11.26, "sell": 12.19}
 {"date": "2026-12-03", "captured_at": "2026-12-03T18:00:05.416371-04:00", "id": "bisa", "name": "Banco BISA", "type": "commercial_bank", "buy": 11.33, "sell": 12.26}
 {"date": "2026-12-04", "captured_at": "2026-12-04T18:00:05.475250-04:00", "id": "bisa", "name": "Banco BISA", "type": "commercial_bank", "buy": 11.37, "sell": 12.3}
+{"date": "2026-12-05", "captured_at": "2026-12-05T01:00:06.862783-04:00", "id": "bisa", "name": "Banco BISA", "type": "commercial_bank", "buy": 11.39, "sell": 12.32}
