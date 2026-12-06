@@ -10,3 +10,4 @@
 {"date": "2026-12-03", "captured_at": "2026-12-03T18:00:03.063677-04:00", "id": "bmsc", "name": "Banco Mercantil Santa Cruz", "type": "commercial_bank", "buy": 10.93, "sell": 12.33}
 {"date": "2026-12-04", "captured_at": "2026-12-04T18:00:03.256866-04:00", "id": "bmsc", "name": "Banco Mercantil Santa Cruz", "type": "commercial_bank", "buy": 10.97, "sell": 12.37}
 {"date": "2026-12-05", "captured_at": "2026-12-05T16:00:02.675742-04:00", "id": "bmsc", "name": "Banco Mercantil Santa Cruz", "type": "commercial_bank", "buy": 10.99, "sell": 12.39}
+{"date": "2026-12-06", "captured_at": "2026-12-05T16:00:02.675742-04:00", "id": "bmsc", "name": "Banco Mercantil Santa Cruz", "type": "commercial_bank", "buy": 10.99, "sell": 12.39}

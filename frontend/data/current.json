@@ -1,18 +1,18 @@
 {
-  "updated_at": "2026-12-05T18:02:03.401785-04:00",
+  "updated_at": "2026-12-06T01:02:07.700637-04:00",
   "currency": "USD",
   "price_currency": "BOB",
   "entities": [
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:00:02.127038-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:00:02.566930-04:00",
       "id": "bcb",
       "name": "Banco Central de Bolivia",
       "type": "central_bank",
       "official_rate": 12.09
     },
     {
-      "date": "2026-12-05",
+      "date": "2026-12-06",
       "captured_at": "2026-12-05T16:00:02.675742-04:00",
       "id": "bmsc",
       "name": "Banco Mercantil Santa Cruz",
@@ -21,8 +21,8 @@
       "sell": 12.39
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:01:51.446673-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:01:51.883425-04:00",
       "id": "union",
       "name": "Banco Unión",
       "type": "commercial_bank",
@@ -30,8 +30,8 @@
       "sell": 12.38
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:01:51.814899-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:01:52.983823-04:00",
       "id": "bnb",
       "name": "Banco Nacional de Bolivia",
       "type": "commercial_bank",
@@ -39,8 +39,8 @@
       "sell": 12.39
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:01:52.613084-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:01:53.956585-04:00",
       "id": "bisa",
       "name": "Banco BISA",
       "type": "commercial_bank",
@@ -48,8 +48,8 @@
       "sell": 12.32
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:01:56.049307-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:01:57.938194-04:00",
       "id": "bcp",
       "name": "Banco de Crédito de Bolivia",
       "type": "commercial_bank",
@@ -57,8 +57,8 @@
       "sell": 12.39
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:01:56.318851-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:01:58.328220-04:00",
       "id": "fie",
       "name": "Banco FIE",
       "type": "commercial_bank",
@@ -66,8 +66,8 @@
       "sell": 12.44
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:02:00.986241-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:02:03.485415-04:00",
       "id": "ganadero",
       "name": "Banco Ganadero",
       "type": "commercial_bank",
@@ -75,8 +75,8 @@
       "sell": 12.39
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:02:01.391644-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:02:04.014803-04:00",
       "id": "sol",
       "name": "Banco Solidario",
       "type": "commercial_bank",
@@ -84,8 +84,8 @@
       "sell": 12.32
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:02:02.016422-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:02:06.795583-04:00",
       "id": "economico",
       "name": "Banco Económico",
       "type": "commercial_bank",
@@ -93,8 +93,8 @@
       "sell": 12.39
     },
     {
-      "date": "2026-12-05",
-      "captured_at": "2026-12-05T18:02:03.395841-04:00",
+      "date": "2026-12-06",
+      "captured_at": "2026-12-06T01:02:07.695096-04:00",
       "id": "fortaleza",
       "name": "Banco Fortaleza",
       "type": "commercial_bank",
