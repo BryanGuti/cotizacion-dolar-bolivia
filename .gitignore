@@ -14,6 +14,10 @@ venv/
 # Logs
 /logs/
 
+# Local notification credentials and state (the real credentials file lives outside the repo)
+/telegram.env
+/notification_state.json
+
 # Test artifacts
 .pytest_cache/
 .coverage
