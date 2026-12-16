@@ -33,9 +33,14 @@ if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
     fi
 fi
 
-source .venv/bin/activate
+PYTHON="$REPOSITORY_ROOT/.venv/bin/python"
+if [[ ! -x "$PYTHON" ]]; then
+    echo "No se encontró $PYTHON. Crea el entorno virtual e instala los requisitos antes de ejecutar este script."
+    exit 1
+fi
+
 SCRAPER_STATUS=0
-if python -m scraper.main; then
+if "$PYTHON" -m scraper.main; then
     :
 else
     SCRAPER_STATUS=$?
@@ -47,6 +52,12 @@ fi
 
 DATA_CHANGES="$(git status --porcelain -- frontend/data/)"
 if [[ -n "$DATA_CHANGES" ]]; then
+    echo "Running tests before publishing data changes..."
+    if ! "$PYTHON" -m pytest -q; then
+        echo "Tests failed; skipping commit and push."
+        exit 1
+    fi
+
     git add -- frontend/
     if git diff --cached --quiet -- frontend/; then
         echo "No stageable frontend changes; skipping commit and push."
