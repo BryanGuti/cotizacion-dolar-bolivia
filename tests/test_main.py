@@ -278,6 +278,19 @@ class TestMain(unittest.TestCase):
         self.scraper.assert_called_once()
         self.save_mock.assert_not_called()
 
+    def test_notification_receives_the_scraper_failure(self):
+        self.scraper.side_effect = RuntimeError("Connection failed.")
+
+        with patch.object(main.notifications, "notify_run") as notify:
+            main.main()
+
+        run_date, incidents, entities = notify.call_args.args
+        self.assertEqual(run_date, self.quote["date"])
+        self.assertEqual(entities, [self.entity])
+        self.assertEqual(len(incidents), 1)
+        self.assertEqual(incidents[0]["kind"], "failure")
+        self.assertEqual(incidents[0]["entity_id"], "bisa")
+
     def test_scraper_error_carries_forward_last_known_quote_for_today(self):
         previous_quote = {
             "date": "2026-11-23",

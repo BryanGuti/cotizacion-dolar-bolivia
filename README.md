@@ -160,6 +160,54 @@ Contiene las herramientas compartidas por el sistema.
 
 Ejecuta el scraper con `.venv/bin/python -m scraper.main`, sin depender de que el entorno virtual esté activado. Un error en una entidad conserva su cotización válida previa; si además no existe una cotización para hoy, reutiliza el último valor conocido con la fecha actual. El runner sigue con los demás bancos y con el flujo Git, y al final deja un estado de error visible cuando la fuente falló. Solo si detecta cambios en `frontend/data/` ejecuta los tests con `.venv/bin/python -m pytest -q`; si pasan, ejecuta el flujo Git: agrega toda `frontend/`, crea un commit `Update Data (AAAA-MM-DD HH:MM:SS)` y hace push. Si los tests fallan, omite el commit y el push. Así también publica cambios manuales de HTML, CSS y JavaScript cuando coincide con una actualización de datos. El scraper registra `captured_at` y `updated_at`, por lo que esos cambios de timestamp también cuentan aunque las tasas sean iguales. Toda la salida estándar y de error de la ejecución, incluidos scraper y Git, se anexa a `logs/AAAA-MM-DD.log`, cuyos permisos quedan restringidos al usuario local. Cada ejecución queda delimitada por fecha, hora, PID y estado de salida. La carpeta `logs/` está excluida de Git.
 
+**Avisos de Telegram**
+
+El scraper envía un mensaje por ejecución cuando hay algo que requiere atención: fallo de captura, validación o guardado de una entidad; banco comercial sin cambio de tasas respecto al día anterior de martes a sábado; o recuperación de una entidad que falló en la ejecución anterior. El domingo y el lunes se omiten porque el BCB no publica cambios esos días. Si un banco falló y además conservó sus tasas, el mensaje prioriza el fallo para no repetir el mismo hecho. Cada mensaje incluye como contexto la variación del BCB frente al día anterior.
+
+Para activarlos sin exponer credenciales:
+
+1. Crea el bot con BotFather y copia el token que te entrega.
+2. Crea un archivo privado **fuera del repositorio** usando un editor, no con `echo`, para que el token no quede en el historial de la shell:
+
+   ```bash
+   install -d -m 700 ~/.config/cotizacion-dolar-bolivia
+   umask 077
+   ${EDITOR:-nano} ~/.config/cotizacion-dolar-bolivia/telegram.env
+   ```
+
+3. Escribe dentro del editor exactamente estas dos líneas, sin comillas ni espacios alrededor de `=`:
+
+   ```text
+   TELEGRAM_BOT_TOKEN=token-del-bot
+   TELEGRAM_CHAT_ID=id-del-chat
+   ```
+
+4. Para obtener el `chat_id`, envía `/start` al bot desde tu app de Telegram y ejecuta este comando. Muestra solo el ID, nunca el token:
+
+   ```bash
+   set -a; source ~/.config/cotizacion-dolar-bolivia/telegram.env; set +a
+   .venv/bin/python - <<'PY'
+   import os
+   import requests
+
+   response = requests.get(
+       f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/getUpdates",
+       timeout=10,
+   )
+   response.raise_for_status()
+   ids = sorted({
+       str(item["message"]["chat"]["id"])
+       for item in response.json().get("result", [])
+       if "message" in item
+   })
+   print("\n".join(ids) or "Envía /start al bot y vuelve a intentar.")
+   PY
+   ```
+
+5. Coloca ese ID en `TELEGRAM_CHAT_ID` dentro del archivo y guarda.
+
+El script carga automáticamente `~/.config/cotizacion-dolar-bolivia/telegram.env` antes de correr el scraper. También puedes definir otra ruta con `TELEGRAM_ENV_FILE`, o exportar las variables directamente en el entorno. Si falta alguna, los avisos se omiten sin afectar al scraper. Verifica los permisos con `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; debe devolver `600`. Si el token se compartió o se pegó en algún lugar, revócalo con `/revoke` en BotFather y genera uno nuevo. El estado para detectar recuperaciones se guarda en `logs/notification_state.json`, ignorado por Git.
+
 **`.github/workflows/`**
 
 `ci.yml` ejecuta los tests en pull requests y se reutiliza antes de publicar. `deploy-pages.yml` publica el frontend después de un push a la rama predeterminada.
@@ -273,18 +321,75 @@ bash scripts/update_exchange_rates.sh
 
 El script solo inicia el flujo Git al detectar cambios en `frontend/data/`. En ese caso agrega toda la carpeta `frontend/`, para incluir también cambios manuales del sitio. Si falla la captura de una entidad, conserva su última cotización válida y, cuando no hay una cotización del día, la replica con la fecha actual antes de continuar con las demás entidades y con el flujo Git. Después de completar Git, el script devuelve un estado de error para que el fallo del scraper quede visible en el log. No agrega los logs ni cambios fuera del frontend. Git debe tener configuradas credenciales que permitan hacer push.
 
+Para ejecutarlo cada hora entre la 01:00 y la 18:00, agrega esta entrada con `crontab -e`:
+
+```cron
+CRON_TZ=America/La_Paz
+0 1-18 * * * /path/to/cotizacion-dolar-bolivia/scripts/update_exchange_rates.sh
+```
+
+Cron usa un entorno mínimo, pero el script carga por sí mismo el archivo privado de Telegram. Sustituye la ruta por la ruta absoluta de tu clone.
+
 ## 9. Automation and deployment
 
 The scraper runs on the local Linux computer through `scripts/update_exchange_rates.sh`. GitHub Actions runs tests on pull requests and publishes `frontend/` after pushes to the default branch. The local script executes the scraper with `.venv/bin/python -m scraper.main` without relying on an activated virtual environment. A failed entity keeps its last valid quote; the scraper reports a concise error and continues with the remaining entities. When files under `frontend/data/` changed, the script runs `.venv/bin/python -m pytest -q` and only proceeds with the Git flow if the tests pass, staging all of `frontend/` so manual HTML, CSS, and JavaScript edits are included too. If the tests fail, it skips the commit and push. After Git completes, the script returns a failing status if scraping had errors. The scraper updates `captured_at` and `updated_at`, so timestamp-only changes also trigger this flow even when rates are unchanged. All standard output and errors from the scraper and Git are appended to the ignored daily log `logs/YYYY-MM-DD.log`, with permissions restricted to the local user. Each run is marked with start and end timestamps, PID, and exit status.
 
-To run every two hours starting at 01:17, add this entry with `crontab -e`. Ubuntu cron supports the `CRON_TZ` setting; if another cron implementation ignores it, set the computer's system timezone to `America/La_Paz` instead. See the [Ubuntu crontab manual](https://manpages.ubuntu.com/manpages/noble/man5/crontab.5.html).
+### Telegram alerts
+
+The scraper sends one message per run when something needs attention: a scraping, validation, or storage failure for an entity; a commercial bank whose rates did not change from the previous day between Tuesday and Saturday; or the recovery of an entity that failed in the previous run. Sunday and Monday are skipped because the BCB does not publish changes then. When a bank both failed and kept its rates, the failure is reported instead of duplicating the same problem. Each message includes the BCB change since the previous day as context.
+
+To enable alerts without exposing credentials:
+
+1. Create the bot with BotFather and copy the token it gives you.
+2. Create a private file **outside the repository** with an editor, not with `echo`, so the token never reaches your shell history:
+
+   ```bash
+   install -d -m 700 ~/.config/cotizacion-dolar-bolivia
+   umask 077
+   ${EDITOR:-nano} ~/.config/cotizacion-dolar-bolivia/telegram.env
+   ```
+
+3. Write exactly these two lines in the editor, with no quotes and no spaces around `=`:
+
+   ```text
+   TELEGRAM_BOT_TOKEN=bot-token
+   TELEGRAM_CHAT_ID=chat-id
+   ```
+
+4. To obtain the `chat_id`, send `/start` to your bot in Telegram and run this command. It prints only the ID, never the token:
+
+   ```bash
+   set -a; source ~/.config/cotizacion-dolar-bolivia/telegram.env; set +a
+   .venv/bin/python - <<'PY'
+   import os
+   import requests
+
+   response = requests.get(
+       f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/getUpdates",
+       timeout=10,
+   )
+   response.raise_for_status()
+   ids = sorted({
+       str(item["message"]["chat"]["id"])
+       for item in response.json().get("result", [])
+       if "message" in item
+   })
+   print("\n".join(ids) or "Send /start to the bot and try again.")
+   PY
+   ```
+
+5. Put that ID in `TELEGRAM_CHAT_ID` in the file and save it.
+
+The script loads `~/.config/cotizacion-dolar-bolivia/telegram.env` automatically before running the scraper. You can set another path with `TELEGRAM_ENV_FILE`, or export the variables directly in the environment. If either variable is missing, alerts are skipped and scraping continues normally. Check the permissions with `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; it must return `600`. If the token was shared anywhere, revoke it with `/revoke` in BotFather and generate a new one. Local state used to detect recoveries is kept in the Git-ignored `logs/notification_state.json`.
+
+To run hourly from 01:00 through 18:00, add this entry with `crontab -e`. Ubuntu cron supports the `CRON_TZ` setting; if another cron implementation ignores it, set the computer's system timezone to `America/La_Paz` instead. See the [Ubuntu crontab manual](https://manpages.ubuntu.com/manpages/noble/man5/crontab.5.html).
 
 ```cron
 CRON_TZ=America/La_Paz
-17 1-23/2 * * * /path/to/cotizacion-dolar-bolivia/scripts/update_exchange_rates.sh
+0 1-18 * * * /path/to/cotizacion-dolar-bolivia/scripts/update_exchange_rates.sh
 ```
 
-This runs at 01:17, 03:17, 05:17, 07:17, 09:17, 11:17, 13:17, 15:17, 17:17, 19:17, 21:17, and 23:17. Replace `/path/to/cotizacion-dolar-bolivia` with the absolute repository path. Cron runs the script in that existing local clone; it does not create another checkout. Keep the clone on the remote default branch with its upstream configured so `git push` updates that branch and triggers production deployment. Cron runs as the crontab owner with a minimal environment. The script uses `/run/user/<uid>/keyring/ssh` when cron does not provide `SSH_AUTH_SOCK`, allowing GNOME Keyring to provide the unlocked SSH key. Logs are written to the repository's ignored `logs/` directory.
+This runs at 01:00, 02:00, ..., 18:00. Replace `/path/to/cotizacion-dolar-bolivia` with the absolute repository path. Cron runs the script in that existing local clone; it does not create another checkout. Keep the clone on the remote default branch with its upstream configured so `git push` updates that branch and triggers production deployment. Cron runs as the crontab owner with a minimal environment, but the script loads the private Telegram file itself. The script uses `/run/user/<uid>/keyring/ssh` when cron does not provide `SSH_AUTH_SOCK`, allowing GNOME Keyring to provide the unlocked SSH key. Logs are written to the repository's ignored `logs/` directory.
 
 The `CI` workflow runs tests on pull requests and is reused by `Deploy GitHub Pages`. Pushes to the default branch publish `frontend/`; data pushes from the local scraper also trigger that deployment. Relative page, stylesheet, script, current-data, and history URLs resolve beneath a project site's repository base path. The three historical charts continue to load JSONL data from `frontend/data/history/`.
 

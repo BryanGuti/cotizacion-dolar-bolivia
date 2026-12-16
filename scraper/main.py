@@ -15,6 +15,7 @@ from scraper.config import (
     SOURCES,
 )
 from scraper.sources.registry import get_scraper, has_scraper
+from scraper.utils import notifications
 from scraper.utils.logger import get_logger, SUCCESS_LEVEL
 from scraper.utils.validators import (
     VALID_ENTITY_TYPES,
@@ -566,6 +567,7 @@ def main() -> int:
     updated_today_count = 0
     carried_forward_count = 0
     continuity_failed_count = 0
+    incidents = []
 
     for entity in ENTITIES:
         entity_id = entity["id"]
@@ -592,6 +594,14 @@ def main() -> int:
             )
 
             failed_count += 1
+            incidents.append(
+                {
+                    "kind": "failure",
+                    "entity_id": entity_id,
+                    "name": entity_name,
+                    "detail": "configuración de fuente ausente o inválida",
+                }
+            )
 
         # Check whether an individual scraper is implemented.
         elif not has_scraper(entity_id):
@@ -602,6 +612,14 @@ def main() -> int:
             )
 
             pending_count += 1
+            incidents.append(
+                {
+                    "kind": "failure",
+                    "entity_id": entity_id,
+                    "name": entity_name,
+                    "detail": "scraper no implementado",
+                }
+            )
 
         else:
             # Retrieve and execute the entity-specific scraper.
@@ -625,6 +643,14 @@ def main() -> int:
                 )
 
                 failed_count += 1
+                incidents.append(
+                    {
+                        "kind": "failure",
+                        "entity_id": entity_id,
+                        "name": entity_name,
+                        "detail": describe_error(exc),
+                    }
+                )
 
             else:
                 # Validate and persist the quotation.
@@ -647,6 +673,17 @@ def main() -> int:
                     )
 
                     failed_count += 1
+                    incidents.append(
+                        {
+                            "kind": "failure",
+                            "entity_id": entity_id,
+                            "name": entity_name,
+                            "detail": (
+                                "error al procesar la cotización: "
+                                f"{describe_error(exc)}"
+                            ),
+                        }
+                    )
 
                 else:
                     if success:
@@ -666,6 +703,17 @@ def main() -> int:
                             )
                     else:
                         failed_count += 1
+                        incidents.append(
+                            {
+                                "kind": "failure",
+                                "entity_id": entity_id,
+                                "name": entity_name,
+                                "detail": (
+                                    "la cotización no pasó la validación "
+                                    "o no se pudo guardar"
+                                ),
+                            }
+                        )
 
         # Keep a quotation available for today even when the source fails,
         # returns an older quotation date, or is temporarily unavailable.
@@ -682,6 +730,17 @@ def main() -> int:
             )
 
             continuity_failed_count += 1
+            incidents.append(
+                {
+                    "kind": "failure",
+                    "entity_id": entity_id,
+                    "name": entity_name,
+                    "detail": (
+                        "no se pudo mantener una cotización para hoy: "
+                        f"{describe_error(exc)}"
+                    ),
+                }
+            )
 
     log_execution_summary(
         processed=processed_count,
@@ -692,6 +751,14 @@ def main() -> int:
         carried_forward=carried_forward_count,
         continuity_failed=continuity_failed_count,
     )
+
+    try:
+        notifications.notify_run(_local_date(), incidents, ENTITIES)
+    except Exception as exc:
+        logger.error(
+            "No se pudo enviar el aviso de Telegram: %s",
+            describe_error(exc),
+        )
 
     return (
         1

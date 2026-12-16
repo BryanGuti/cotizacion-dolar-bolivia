@@ -24,6 +24,26 @@ trap finish_run EXIT
 
 printf '\n\n===== RUN START %s | pid=%s =====\n' "$RUN_START" "$$"
 
+# Telegram credentials come from a private file outside the repository.
+TELEGRAM_ENV_FILE="${TELEGRAM_ENV_FILE:-}"
+if [[ -z "$TELEGRAM_ENV_FILE" ]]; then
+    CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME:-}}"
+    if [[ -n "$CONFIG_HOME" ]]; then
+        TELEGRAM_ENV_FILE="$CONFIG_HOME/cotizacion-dolar-bolivia/telegram.env"
+    fi
+fi
+if [[ -n "$TELEGRAM_ENV_FILE" && -f "$TELEGRAM_ENV_FILE" ]]; then
+    permissions="$(stat -c '%a' "$TELEGRAM_ENV_FILE" 2>/dev/null || true)"
+    if [[ -n "$permissions" && "$permissions" != "600" ]]; then
+        echo "Advertencia: $TELEGRAM_ENV_FILE tiene permisos $permissions; use chmod 600."
+    fi
+
+    set -a
+    # shellcheck disable=SC1090
+    source "$TELEGRAM_ENV_FILE"
+    set +a
+fi
+
 # Cron does not inherit the GNOME Keyring SSH agent socket from the desktop.
 if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
     KEYRING_SSH_SOCKET="/run/user/$(id -u)/keyring/ssh"

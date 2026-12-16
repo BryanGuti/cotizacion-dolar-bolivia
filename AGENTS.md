@@ -116,7 +116,7 @@ For scheduled local scraping and data pushes, install the requirements in `.venv
 bash scripts/update_exchange_rates.sh
 ```
 
-The local runner runs `.venv/bin/python -m scraper.main` without relying on an activated virtual environment. It starts Git operations only when files under `frontend/data/` changed, after running `.venv/bin/python -m pytest -q` successfully, then stages all of `frontend/`. It appends all output to `logs/YYYY-MM-DD.log`, with start and end markers for each run; logs are restricted to the local user and ignored by Git. Configure a local cron job for the desired schedule. It can use the GNOME Keyring SSH agent socket when cron does not inherit `SSH_AUTH_SOCK`; do not place credentials in the script or crontab.
+The local runner runs `.venv/bin/python -m scraper.main` without relying on an activated virtual environment. It starts Git operations only when files under `frontend/data/` changed, after running `.venv/bin/python -m pytest -q` successfully, then stages all of `frontend/`. It appends all output to `logs/YYYY-MM-DD.log`, with start and end markers for each run; logs are restricted to the local user and ignored by Git. Configure a local cron job for the desired schedule. It loads Telegram credentials from `~/.config/cotizacion-dolar-bolivia/telegram.env` (or the path in `TELEGRAM_ENV_FILE`) when that file exists. It can use the GNOME Keyring SSH agent socket when cron does not inherit `SSH_AUTH_SOCK`; do not place credentials in the script or crontab.
 
 ### Run Tests
 
@@ -178,6 +178,7 @@ Do not use the repository root as the web server root when testing the intended 
 - Historical charts must use actual stored records.
 - Missing historical values must not be replaced with invented data.
 - Maintain compatibility between the scraper output and frontend data consumers.
+- Telegram alerts are enabled with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; keep those secrets out of the repository and never write notification state under `frontend/data/`.
 
 ## Testing and Validation
 
