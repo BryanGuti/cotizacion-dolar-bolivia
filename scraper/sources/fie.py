@@ -1,6 +1,7 @@
 
 import re
 from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 import requests
 
@@ -29,6 +30,59 @@ RATE_PATTERN = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+)
+
+HOMEPAGE_HEADERS = {
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,*/*;q=0.8"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+    "User-Agent": USER_AGENT,
+}
+
+
+def _homepage_url(api_url: str) -> str:
+    """Return the site homepage for the configured API URL."""
+
+    parts = urlsplit(api_url)
+
+    if not parts.scheme or not parts.netloc:
+        raise ValueError(
+            f"Invalid Banco FIE API URL: {api_url}"
+        )
+
+    return f"{parts.scheme}://{parts.netloc}/"
+
+
+def _fetch_request_cookies(api_url: str) -> dict:
+    """
+    Obtain the cookies required by Banco FIE's anti-bot protection.
+
+    The API rejects direct POST requests with HTTP 403 when they do not
+    include the cookies and XSRF token issued by the site's homepage.
+    """
+
+    response = requests.get(
+        _homepage_url(api_url),
+        headers=HOMEPAGE_HEADERS,
+        timeout=30,
+    )
+    response.raise_for_status()
+
+    cookies = response.cookies.get_dict()
+    xsrf_token = unquote(cookies.get("XSRF-TOKEN", ""))
+
+    if not xsrf_token:
+        raise ValueError(
+            "Banco FIE homepage did not provide an XSRF token."
+        )
+
+    return cookies
+
 
 def scrape(entity: dict, source: dict) -> dict:
     """
@@ -42,16 +96,23 @@ def scrape(entity: dict, source: dict) -> dict:
         A normalized quotation dictionary.
 
     Raises:
-        requests.RequestException: If the HTTP request fails.
+        requests.RequestException: If an HTTP request fails.
         ValueError: If the API response or quotation is invalid.
     """
+    cookies = _fetch_request_cookies(source["url"])
+
     response = requests.post(
         source["url"],
         headers={
-            "Accept": "application/json",
+            "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/json",
             "Origin": "https://www.bancofie.com.bo",
+            "Referer": "https://www.bancofie.com.bo/",
+            "User-Agent": USER_AGENT,
+            "X-Requested-With": "XMLHttpRequest",
+            "X-XSRF-TOKEN": unquote(cookies.get("XSRF-TOKEN", "")),
         },
+        cookies=cookies,
         timeout=30,
     )
 

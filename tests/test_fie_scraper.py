@@ -39,7 +39,23 @@ def mock_response(data=DATA):
     response.status_code = 200
     response.json.return_value = data
     response.raise_for_status.return_value = None
+    response.cookies = requests.cookies.RequestsCookieJar()
     return response
+
+
+def mock_homepage_response():
+    response = mock_response()
+    response.cookies.set("__uzma", "anti-bot-cookie")
+    response.cookies.set("XSRF-TOKEN", "xsrf-token%3D")
+    return response
+
+
+@pytest.fixture(autouse=True)
+def mock_homepage(monkeypatch):
+    monkeypatch.setattr(
+        "scraper.sources.fie.requests.get",
+        lambda *args, **kwargs: mock_homepage_response(),
+    )
 
 
 def test_scrape_returns_valid_quote(monkeypatch):
@@ -80,9 +96,53 @@ def test_scrape_sends_expected_headers(monkeypatch):
 
     headers = mock_post.call_args.kwargs["headers"]
 
-    assert headers["Accept"] == "application/json"
+    assert headers["Accept"] == "application/json, text/plain, */*"
     assert headers["Content-Type"] == "application/json"
     assert headers["Origin"] == "https://www.bancofie.com.bo"
+    assert headers["Referer"] == "https://www.bancofie.com.bo/"
+    assert headers["X-Requested-With"] == "XMLHttpRequest"
+    assert headers["X-XSRF-TOKEN"] == "xsrf-token="
+
+
+def test_scrape_obtains_cookies_from_homepage(monkeypatch):
+    mock_get = Mock(return_value=mock_homepage_response())
+
+    monkeypatch.setattr(
+        "scraper.sources.fie.requests.get",
+        mock_get,
+    )
+
+    scrape(ENTITY, SOURCE)
+
+    assert mock_get.call_args.args[0] == "https://www.bancofie.com.bo/"
+
+
+def test_scrape_sends_homepage_cookies(monkeypatch):
+    mock_post = Mock(return_value=mock_response())
+
+    monkeypatch.setattr(
+        "scraper.sources.fie.requests.post",
+        mock_post,
+    )
+
+    scrape(ENTITY, SOURCE)
+
+    cookies = mock_post.call_args.kwargs["cookies"]
+
+    assert cookies["__uzma"] == "anti-bot-cookie"
+    assert cookies["XSRF-TOKEN"] == "xsrf-token%3D"
+
+
+def test_scrape_rejects_homepage_without_xsrf_token(monkeypatch):
+    response = mock_response()
+
+    monkeypatch.setattr(
+        "scraper.sources.fie.requests.get",
+        lambda *args, **kwargs: response,
+    )
+
+    with pytest.raises(ValueError, match="XSRF token"):
+        scrape(ENTITY, SOURCE)
 
 
 def test_scrape_sends_no_payload(monkeypatch):
