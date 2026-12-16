@@ -51,10 +51,14 @@ def mock_homepage_response():
 
 
 @pytest.fixture(autouse=True)
-def mock_homepage(monkeypatch):
+def mock_network(monkeypatch):
     monkeypatch.setattr(
         "scraper.sources.fie.requests.get",
         lambda *args, **kwargs: mock_homepage_response(),
+    )
+    monkeypatch.setattr(
+        "scraper.sources.fie.requests.post",
+        lambda *args, **kwargs: mock_response(),
     )
 
 
