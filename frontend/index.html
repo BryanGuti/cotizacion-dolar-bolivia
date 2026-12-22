@@ -12,7 +12,7 @@
 
     <title>Dólar Bolivia | Cotizaciones</title>
 
-    <link rel="stylesheet" href="./css/styles.css?v=22">
+    <link rel="stylesheet" href="./css/styles.css?v=23">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,7 +24,7 @@
 
     <script src="./js/data.js?v=3" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" defer></script>
-    <script src="./js/app.js?v=18" defer></script>
+    <script src="./js/app.js?v=19" defer></script>
 </head>
 
 <body>
@@ -598,40 +598,36 @@
                         </div>
                     </div>
 
-                    <div class="compare-select-group compare-amount-group">
-                        <label for="usd-amount">Cantidad en dólares</label>
-                        <div class="compare-amount-input">
-                            <span aria-hidden="true">USD</span>
-                            <input
-                                id="usd-amount"
-                                type="number"
-                                min="0.01"
-                                step="0.01"
-                                value=""
-                                inputmode="decimal"
-                                placeholder="0.00"
-                                aria-describedby="amount-help"
-                            >
+                    <div class="calculator__fields">
+                        <div class="compare-select-group compare-amount-group calculator__amount-group">
+                            <label for="usd-amount">Cantidad en dólares</label>
+                            <div class="compare-amount-input">
+                                <span aria-hidden="true">USD</span>
+                                <input
+                                    id="usd-amount"
+                                    type="text"
+                                    value=""
+                                    inputmode="decimal"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                    placeholder="0.00"
+                                >
+                            </div>
                         </div>
-                        <small id="amount-help">Ingresa un monto mayor que cero, hasta 2 decimales.</small>
-                    </div>
 
-                    <div class="compare-select-group compare-select-group--base" id="calculator-base-field">
-                        <label for="base-bank" id="calculator-entity-label">Entidad</label>
-                        <select id="base-bank"></select>
-                        <small class="compare-field-hint" aria-hidden="true">&nbsp;</small>
-                    </div>
+                        <div class="compare-select-group compare-select-group--base" id="calculator-base-field">
+                            <label for="base-bank" id="calculator-entity-label">Entidad</label>
+                            <select id="base-bank"></select>
+                        </div>
 
-                    <div class="compare-select-group compare-select-group--compare" id="calculator-compare-field" hidden>
-                        <label for="compare-bank">Comparar con</label>
-                        <select id="compare-bank"></select>
-                        <small class="compare-field-hint" aria-hidden="true">&nbsp;</small>
+                        <div class="compare-select-group compare-select-group--compare" id="calculator-compare-field" hidden>
+                            <label for="compare-bank">Comparar con</label>
+                            <select id="compare-bank"></select>
+                        </div>
                     </div>
                 </section>
 
-                <p id="compare-status" class="compare-status" role="status" aria-live="polite">
-                    Ingresa un monto para calcular.
-                </p>
+                <p id="compare-status" class="compare-status" role="status" aria-live="polite"></p>
 
                 <section id="comparison-results" class="comparison-results" aria-labelledby="calculation-heading">
                     <h2 class="comparison-section-title" id="calculation-heading" hidden>

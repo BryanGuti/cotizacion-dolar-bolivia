@@ -1567,16 +1567,35 @@ function getCalculatorEntity(entityId) {
 }
 
 
-function parseCalculatorAmount() {
-    const rawValue = elements.calculatorAmount.value.trim();
+function normalizeCalculatorAmount(rawValue) {
+    const value = rawValue.replace(/,/g, ".").replace(/[^\d.]/g, "");
+    if (!value) {
+        return "";
+    }
 
-    if (!/^\d+(?:\.\d{1,2})?$/.test(rawValue)) {
+    const [integerPart = "", ...decimalParts] = value.split(".");
+    const hasDecimalSeparator = value.includes(".");
+    const normalizedInteger = integerPart.replace(/^0+(?=\d)/, "") || (integerPart ? "0" : "");
+
+    if (!hasDecimalSeparator) {
+        return normalizedInteger;
+    }
+
+    const decimals = decimalParts.join("").slice(0, 2);
+    return `${normalizedInteger || "0"}.${decimals}`;
+}
+
+
+function parseCalculatorAmount() {
+    const rawValue = normalizeCalculatorAmount(elements.calculatorAmount.value.trim());
+
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{0,2})?$/.test(rawValue)) {
         return null;
     }
 
     const amount = Number(rawValue);
 
-    return Number.isFinite(amount) && amount > 0 ? amount : null;
+    return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
 
@@ -1632,22 +1651,22 @@ function updateCalculatorControls() {
         calculatorState.mode === "compare"
             ? "Banco principal"
             : "Entidad";
+    updateCalculatorDuplicateOptions();
 }
 
 
 function updateCalculatorDuplicateOptions() {
-    [
-        elements.calculatorPrimarySelect,
-        elements.calculatorCompareSelect,
-    ].forEach((select, index) => {
-        const otherId = index === 0
-            ? calculatorState.compareId
-            : calculatorState.primaryId;
+    const comparing = calculatorState.mode === "compare";
 
-        [...select.options].forEach(option => {
-            option.disabled =
-                Boolean(option.value) && option.value === otherId;
-        });
+    [...elements.calculatorPrimarySelect.options].forEach(option => {
+        option.disabled = false;
+    });
+
+    [...elements.calculatorCompareSelect.options].forEach(option => {
+        option.disabled =
+            comparing &&
+            Boolean(option.value) &&
+            option.value === calculatorState.primaryId;
     });
 }
 
@@ -1693,6 +1712,19 @@ function setCalculatorMode(mode) {
     }
 
     calculatorState.mode = mode;
+
+    if (
+        calculatorState.mode === "compare" &&
+        calculatorState.primaryId &&
+        calculatorState.primaryId === calculatorState.compareId
+    ) {
+        const alternative = getCalculatorEntities().find(
+            entity => entity.id !== calculatorState.primaryId
+        );
+        calculatorState.compareId = alternative?.id ?? "";
+        elements.calculatorCompareSelect.value = calculatorState.compareId;
+    }
+
     updateCalculatorControls();
     renderCalculator();
 }
@@ -1709,27 +1741,56 @@ function setCalculatorOperation(operation) {
 }
 
 
+function createCalculatorTitle({ actionLabel, amountLabel, entityName, entityTone = "base" }) {
+    const heading = document.createElement("h3");
+    heading.className = "calculation-card__title";
+
+    heading.append(document.createTextNode(`${actionLabel} `));
+
+    const amount = document.createElement("span");
+    amount.className = "calculation-card__amount";
+    amount.textContent = amountLabel;
+
+    const middle = document.createTextNode(" con ");
+
+    const entity = document.createElement("span");
+    entity.className = `calculation-card__entity is-${entityTone}`;
+    entity.textContent = entityName;
+
+    heading.append(amount, middle, entity);
+    return heading;
+}
+
+
 function createCalculatorCard({
-    eyebrow,
+    eyebrow = "",
     title,
+    titleNode = null,
     value,
     formula,
-    note,
+    note = "",
     tone = "neutral",
     category = "featured",
-    featured = false
+    featured = false,
+    placeholder = false
 }) {
     const card = document.createElement("article");
     card.className =
         `calculation-card calculation-card--${category}` +
-        `${featured ? " calculation-card--featured" : ""}`;
+        `${featured ? " calculation-card--featured" : ""}` +
+        `${placeholder ? " is-placeholder" : ""}`;
 
-    const eyebrowElement = document.createElement("p");
-    eyebrowElement.className = "calculation-card__category";
-    eyebrowElement.textContent = eyebrow;
+    if (eyebrow) {
+        const eyebrowElement = document.createElement("p");
+        eyebrowElement.className = "calculation-card__category";
+        eyebrowElement.textContent = eyebrow;
+        card.append(eyebrowElement);
+    }
 
-    const heading = document.createElement("h3");
-    heading.textContent = title;
+    const heading = titleNode || document.createElement("h3");
+    if (!titleNode) {
+        heading.textContent = title;
+    }
 
     const number = document.createElement("strong");
     number.className = `calculation-card__value is-${tone}`;
@@ -1739,17 +1800,20 @@ function createCalculatorCard({
     explanation.className = "calculation-card__formula";
     explanation.textContent = formula;
 
-    const noteElement = document.createElement("p");
-    noteElement.className = "calculation-card__note";
-    noteElement.textContent = note;
+    card.append(heading, number, explanation);
 
-    card.append(eyebrowElement, heading, number, explanation, noteElement);
+    if (note) {
+        const noteElement = document.createElement("p");
+        noteElement.className = "calculation-card__note";
+        noteElement.textContent = note;
+        card.append(noteElement);
+    }
 
     return card;
 }
 
 
-function renderCalculatorEmptyResult(message) {
+function renderCalculatorEmptyResult(message = "") {
     elements.calculatorDetails.replaceChildren();
     elements.calculatorHeading.hidden = true;
     elements.calculatorStatus.textContent = message;
@@ -1764,139 +1828,103 @@ function renderCalculator() {
     const amount = parseCalculatorAmount();
     const primary = getCalculatorEntity(calculatorState.primaryId);
     const comparing = calculatorState.mode === "compare";
+    const compared = comparing ? getCalculatorEntity(calculatorState.compareId) : null;
+    const hasAmount = amount !== null;
+    const actionLabel = calculatorState.operation === "buy" ? "Comprar" : "Vender";
 
-    elements.calculatorAmount.setAttribute(
-        "aria-invalid", String(amount === null)
-    );
-    elements.calculatorDetails.classList.toggle(
-        "is-single", !comparing || !getCalculatorEntity(calculatorState.compareId)
-    );
-
-    if (amount === null) {
-        renderCalculatorEmptyResult(
-            "Ingresa un monto mayor que cero, con hasta 2 decimales."
-        );
-        return;
-    }
-
+    elements.calculatorAmount.setAttribute("aria-invalid", "false");
+    elements.calculatorStatus.textContent = "";
     elements.calculatorHeading.hidden = false;
-    elements.calculatorHeading.textContent =
-        `${comparing ? "Comparación" : "Resultado"} para ${formatCalculatorAmount(amount)}`;
+    elements.calculatorHeading.textContent = comparing ? "Comparar" : actionLabel;
+    elements.calculatorDetails.classList.toggle("is-single", !comparing);
 
-    if (!primary) {
-        renderCalculatorEmptyResult("Selecciona una entidad para calcular.");
-        return;
-    }
-
+    const amountLabel = hasAmount ? formatCalculatorAmount(amount) : "0.00 USD";
+    const primaryName = primary?.name ?? "Selecciona una entidad";
+    const comparedName = compared?.name ?? "Selecciona otra entidad";
     const rateKey = calculatorRateKey();
-    const rateName = calculatorRateName();
-    const operationPhrase = calculatorOperationPhrase();
-    const primaryRate = primary[rateKey];
-    const primaryTotal = amount * primaryRate;
-    const formula =
-        `${formatCalculatorAmount(amount)} × ${formatCalculatorMoney(primaryRate)} ` +
-        `(${rateName} de ${primary.name}).`;
+    const primaryRate = primary?.[rateKey];
+    const comparedRate = compared?.[rateKey];
+    const primaryTotal = hasAmount && Number.isFinite(primaryRate) ? amount * primaryRate : null;
+    const comparedTotal = hasAmount && Number.isFinite(comparedRate) ? amount * comparedRate : null;
+    const placeholderValue = "—";
+    const placeholderFormula = "USD 0.00 × Bs. —";
 
     if (!comparing) {
-        const title = calculatorState.operation === "buy"
-            ? "Total a pagar"
-            : "Total a recibir";
-        const note = calculatorState.operation === "buy"
-            ? `Al ${operationPhrase} dólares, pagarías ${formatCalculatorMoney(primaryTotal)} en ${primary.name}.`
-            : `Al ${operationPhrase} dólares, recibirías ${formatCalculatorMoney(primaryTotal)} en ${primary.name}.`;
-
         elements.calculatorDetails.replaceChildren(
             createCalculatorCard({
-                eyebrow: "Resultado",
-                title,
-                value: formatCalculatorMoney(primaryTotal),
-                formula,
-                note,
+                category: "base",
+                titleNode: createCalculatorTitle({
+                    actionLabel,
+                    amountLabel,
+                    entityName: primaryName,
+                    entityTone: "base",
+                }),
+                value: primaryTotal === null ? placeholderValue : formatCalculatorMoney(primaryTotal),
+                formula: primaryTotal === null
+                    ? placeholderFormula
+                    : `${formatCalculatorAmount(amount)} × ${formatCalculatorMoney(primaryRate)}`,
+                placeholder: primaryTotal === null,
+                featured: true,
             })
         );
-        elements.calculatorStatus.textContent =
-            `Cálculo listo con la cotización de ${primary.name} al ${rateName}.`;
         return;
     }
 
-    const compared = getCalculatorEntity(calculatorState.compareId);
-
-    if (!compared) {
-        elements.calculatorDetails.replaceChildren(
-            createCalculatorCard({
-                eyebrow: "Resultado",
-                title: calculatorState.operation === "buy"
-                    ? "Total a pagar"
-                    : "Total a recibir",
-                value: formatCalculatorMoney(primaryTotal),
-                formula,
-                note: `Selecciona otra entidad para comparar con ${primary.name}.`,
-            })
-        );
-        elements.calculatorStatus.textContent =
-            "Selecciona otra entidad para comparar.";
-        return;
-    }
-
-    const comparedRate = compared[rateKey];
-    const comparedTotal = amount * comparedRate;
-    const difference = comparedTotal - primaryTotal;
-    const differencePercent = primaryTotal
+    const difference = (primaryTotal !== null && comparedTotal !== null)
+        ? comparedTotal - primaryTotal
+        : null;
+    const differencePercent = (difference !== null && primaryTotal)
         ? difference / primaryTotal * 100
-        : 0;
+        : null;
     const buying = calculatorState.operation === "buy";
-    const sameResult = Math.abs(difference) < 0.005;
-    const differenceMessage = sameResult
-        ? `Ambas entidades dan prácticamente el mismo resultado al ${operationPhrase} dólares.`
-        : buying
-            ? difference > 0
-                ? `Pagarías ${formatCalculatorMoney(Math.abs(difference))} más en ${compared.name} que en ${primary.name}.`
-                : `Pagarías ${formatCalculatorMoney(Math.abs(difference))} menos en ${compared.name} que en ${primary.name}.`
-            : difference > 0
-                ? `Recibirías ${formatCalculatorMoney(Math.abs(difference))} más en ${compared.name} que en ${primary.name}.`
-                : `Recibirías ${formatCalculatorMoney(Math.abs(difference))} menos en ${compared.name} que en ${primary.name}.`;
-    const favorable = buying ? difference < 0 : difference > 0;
+    const sameResult = difference !== null && Math.abs(difference) < 0.005;
+    const favorable = difference !== null && (buying ? difference < 0 : difference > 0);
+    const diffTone = difference === null || sameResult
+        ? "neutral"
+        : favorable ? "positive" : "negative";
+
+    const differenceCard = createCalculatorCard({
+        title: "Diferencia",
+        value: difference === null ? placeholderValue : formatCalculatorSignedMoney(difference),
+        formula: difference === null
+            ? "Bs. — − Bs. —"
+            : `${formatCalculatorMoney(comparedTotal)} (${compared.name}) − ${formatCalculatorMoney(primaryTotal)} (${primary.name})`,
+        tone: diffTone,
+        category: "featured",
+        featured: true,
+        placeholder: difference === null,
+    });
+
+    const percent = document.createElement("p");
+    percent.className = `calculation-card__percent is-${diffTone}`;
+    percent.textContent = differencePercent === null
+        ? "—%"
+        : formatCalculatorSignedPercent(differencePercent);
+    differenceCard.querySelector(".calculation-card__value")?.after(percent);
 
     elements.calculatorDetails.replaceChildren(
-        createCalculatorCard({
-            eyebrow: "Diferencia",
-            title: buying
-                ? "Diferencia de costo"
-                : "Diferencia de dinero recibido",
-            value:
-                `${formatCalculatorSignedMoney(difference)} · ` +
-                `${formatCalculatorSignedPercent(differencePercent)}`,
-            formula:
-                `${formatCalculatorMoney(comparedTotal)} (${compared.name}) − ` +
-                `${formatCalculatorMoney(primaryTotal)} (${primary.name}).`,
-            note: differenceMessage,
-            tone: sameResult ? "neutral" : favorable ? "positive" : "negative",
-        }),
+        differenceCard,
         createCalculatorCard({
             category: "base",
-            eyebrow: "Banco principal",
-            title: primary.name,
-            value: formatCalculatorMoney(primaryTotal),
-            formula:
-                `${formatCalculatorAmount(amount)} × ` +
-                `${formatCalculatorMoney(primaryRate)} (${rateName}).`,
-            note: `Total al ${operationPhrase} dólares en ${primary.name}.`,
+            title: primaryName,
+            value: primaryTotal === null ? placeholderValue : formatCalculatorMoney(primaryTotal),
+            formula: primaryTotal === null
+                ? placeholderFormula
+                : `${formatCalculatorAmount(amount)} × ${formatCalculatorMoney(primaryRate)}`,
             tone: "base",
+            placeholder: primaryTotal === null,
         }),
         createCalculatorCard({
             category: "compare",
-            eyebrow: "Banco comparado",
-            title: compared.name,
-            value: formatCalculatorMoney(comparedTotal),
-            formula:
-                `${formatCalculatorAmount(amount)} × ` +
-                `${formatCalculatorMoney(comparedRate)} (${rateName}).`,
-            note: `Total al ${operationPhrase} dólares en ${compared.name}.`,
+            title: comparedName,
+            value: comparedTotal === null ? placeholderValue : formatCalculatorMoney(comparedTotal),
+            formula: comparedTotal === null
+                ? placeholderFormula
+                : `${formatCalculatorAmount(amount)} × ${formatCalculatorMoney(comparedRate)}`,
             tone: "compare",
+            placeholder: comparedTotal === null,
         })
     );
-
-    elements.calculatorStatus.textContent = differenceMessage;
 }
 
 
@@ -1915,6 +1943,7 @@ function openCalculatorModal(entityId = null) {
     elements.calculatorAmount.removeAttribute("aria-invalid");
     elements.calculatorDetails.replaceChildren();
     elements.calculatorHeading.hidden = true;
+    elements.calculatorStatus.textContent = "";
 
     renderCalculatorEntityOptions(entityId);
     updateCalculatorControls();
@@ -1939,7 +1968,7 @@ function closeCalculatorModal({ restoreFocus = true } = {}) {
     elements.calculatorAmount.removeAttribute("aria-invalid");
     elements.calculatorDetails.replaceChildren();
     elements.calculatorHeading.hidden = true;
-    elements.calculatorStatus.textContent = "Ingresa un monto para calcular.";
+    elements.calculatorStatus.textContent = "";
     elements.calculatorPrimarySelect.replaceChildren();
     elements.calculatorCompareSelect.replaceChildren();
 
@@ -2170,7 +2199,13 @@ function initializeEventListeners() {
         });
     });
 
-    elements.calculatorAmount.addEventListener("input", renderCalculator);
+    elements.calculatorAmount.addEventListener("input", event => {
+        const normalized = normalizeCalculatorAmount(event.target.value);
+        if (event.target.value !== normalized) {
+            event.target.value = normalized;
+        }
+        renderCalculator();
+    });
 
     [
         elements.calculatorPrimarySelect,
