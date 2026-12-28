@@ -162,7 +162,7 @@ Ejecuta el scraper con `.venv/bin/python -m scraper.main`, sin depender de que e
 
 **Avisos de Telegram**
 
-El scraper envía un mensaje por ejecución cuando hay algo que requiere atención: fallo de captura, validación o guardado de una entidad; banco comercial sin cambio de tasas respecto al día anterior de martes a sábado; o recuperación de una entidad que falló en la ejecución anterior. El domingo y el lunes se omiten porque el BCB no publica cambios esos días. Si un banco falló y además conservó sus tasas, el mensaje prioriza el fallo para no repetir el mismo hecho. Cada mensaje incluye como contexto la variación del BCB frente al día anterior.
+El scraper envía **un único mensaje por ejecución**: encabezado `💱 Dollar Bolivia` con la fecha al lado y la hora local debajo (sin sufijo de zona horaria), el BCB primero con `🏛️` y su tipo de cambio oficial (`💵 Oficial: ...`), el subtítulo `Bancos` y luego los bancos numerados sin emojis en la línea del nombre. Debajo de cada entidad se muestra su cotización (`💵 Venta: ... / Compra: ...` para los bancos) y los detalles con emoji: `✅` si se ejecutó bien, `❌` si hubo un fallo y `⚠️` o `♻️` para avisos o continuidad. Los errores idénticos repetidos en reintentos se agrupan en un solo detalle con su cantidad `(×N)`, separando cada entidad con un espacio en blanco. Cada mensaje entregado se registra en `logs/telegram_sends.jsonl` (ignorado por Git) con `message_id`, fecha, tamaño y texto completo para trazabilidad. Los tests limpian las credenciales de Telegram y aíslan ese registro, por lo que ejecutar `pytest` nunca envía mensajes reales aunque el script ya haya exportado las variables.
 
 Para activarlos sin exponer credenciales:
 
@@ -206,7 +206,7 @@ Para activarlos sin exponer credenciales:
 
 5. Coloca ese ID en `TELEGRAM_CHAT_ID` dentro del archivo y guarda.
 
-El script carga automáticamente `~/.config/cotizacion-dolar-bolivia/telegram.env` antes de correr el scraper. También puedes definir otra ruta con `TELEGRAM_ENV_FILE`, o exportar las variables directamente en el entorno. Si falta alguna, los avisos se omiten sin afectar al scraper. Verifica los permisos con `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; debe devolver `600`. Si el token se compartió o se pegó en algún lugar, revócalo con `/revoke` en BotFather y genera uno nuevo. El estado para detectar recuperaciones se guarda en `logs/notification_state.json`, ignorado por Git.
+El script carga automáticamente `~/.config/cotizacion-dolar-bolivia/telegram.env` antes de correr el scraper. También puedes definir otra ruta con `TELEGRAM_ENV_FILE`, o exportar las variables directamente en el entorno. Si falta alguna, el script lo advierte en el log y los avisos se omiten sin afectar al scraper. Verifica los permisos con `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; debe devolver `600`. Si el token se compartió o se pegó en algún lugar, revócalo con `/revoke` en BotFather y genera uno nuevo.
 
 **`.github/workflows/`**
 
@@ -336,7 +336,7 @@ The scraper runs on the local Linux computer through `scripts/update_exchange_ra
 
 ### Telegram alerts
 
-The scraper sends one message per run when something needs attention: a scraping, validation, or storage failure for an entity; a commercial bank whose rates did not change from the previous day between Tuesday and Saturday; or the recovery of an entity that failed in the previous run. Sunday and Monday are skipped because the BCB does not publish changes then. When a bank both failed and kept its rates, the failure is reported instead of duplicating the same problem. Each message includes the BCB change since the previous day as context.
+The scraper sends **exactly one message per run**: header `💱 Dollar Bolivia` with the date beside it and the local time below (without a timezone suffix), BCB first with `🏛️` and its official rate (`💵 Oficial: ...`), then the `Bancos` subtitle and the numbered banks without icons on their name lines. Under each entity, its quotation is shown (`💵 Venta: ... / Compra: ...` for banks) followed by icon-prefixed details: `✅` on success, `❌` on failure, and `⚠️` or `♻️` for warnings and carry-forward. Identical errors repeated across retries are collapsed into one detail with a count `(×N)`, and entities are separated by blank lines. Every delivered message is appended to the Git-ignored `logs/telegram_sends.jsonl` with its `message_id`, timestamp, size, and full text for traceability. The test suite clears Telegram credentials and isolates that log, so running `pytest` never sends real messages even when the runner has already exported the variables.
 
 To enable alerts without exposing credentials:
 
@@ -380,7 +380,7 @@ To enable alerts without exposing credentials:
 
 5. Put that ID in `TELEGRAM_CHAT_ID` in the file and save it.
 
-The script loads `~/.config/cotizacion-dolar-bolivia/telegram.env` automatically before running the scraper. You can set another path with `TELEGRAM_ENV_FILE`, or export the variables directly in the environment. If either variable is missing, alerts are skipped and scraping continues normally. Check the permissions with `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; it must return `600`. If the token was shared anywhere, revoke it with `/revoke` in BotFather and generate a new one. Local state used to detect recoveries is kept in the Git-ignored `logs/notification_state.json`.
+The script loads `~/.config/cotizacion-dolar-bolivia/telegram.env` automatically before running the scraper. You can set another path with `TELEGRAM_ENV_FILE`, or export the variables directly in the environment. If either variable is missing, the script logs a warning and alerts are skipped without affecting the scraper. Check the permissions with `stat -c '%a %n' ~/.config/cotizacion-dolar-bolivia/telegram.env`; it must return `600`. If the token was shared anywhere, revoke it with `/revoke` in BotFather and generate a new one.
 
 To run hourly from 01:00 through 18:00, add this entry with `crontab -e`. Ubuntu cron supports the `CRON_TZ` setting; if another cron implementation ignores it, set the computer's system timezone to `America/La_Paz` instead. See the [Ubuntu crontab manual](https://manpages.ubuntu.com/manpages/noble/man5/crontab.5.html).
 

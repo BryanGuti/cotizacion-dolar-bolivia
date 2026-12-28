@@ -72,6 +72,7 @@ class TestMain(unittest.TestCase):
                 "_local_date",
                 return_value=self.quote["date"],
             ),
+            patch.object(main.notifications, "notify_run"),
         ]
 
         self.mocks = [
@@ -87,6 +88,7 @@ class TestMain(unittest.TestCase):
             self.validate_mock,
             self.save_mock,
             self.local_date_mock,
+            self.notify_mock,
         ) = self.mocks
 
     def tearDown(self):
@@ -281,15 +283,60 @@ class TestMain(unittest.TestCase):
     def test_notification_receives_the_scraper_failure(self):
         self.scraper.side_effect = RuntimeError("Connection failed.")
 
-        with patch.object(main.notifications, "notify_run") as notify:
-            main.main()
+        main.main()
 
-        run_date, incidents, entities = notify.call_args.args
-        self.assertEqual(run_date, self.quote["date"])
-        self.assertEqual(entities, [self.entity])
-        self.assertEqual(len(incidents), 1)
-        self.assertEqual(incidents[0]["kind"], "failure")
-        self.assertEqual(incidents[0]["entity_id"], "bisa")
+        run_timestamp, reports = self.notify_mock.call_args.args
+        self.assertRegex(
+            run_timestamp,
+            r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$",
+        )
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["name"], "Banco BISA")
+        self.assertEqual(reports[0]["type"], "commercial_bank")
+        self.assertEqual(
+            reports[0]["events"],
+            [
+                "No se pudo obtener la cotización: "
+                "RuntimeError: Connection failed."
+            ],
+        )
+
+    def test_notification_includes_retries_before_success(self):
+        responses = [
+            http_error(500),
+            http_error(500),
+            http_error(500),
+            self.quote,
+        ]
+
+        def scrape(*args, **kwargs):
+            result = responses.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        self.scraper.side_effect = scrape
+
+        with patch.object(main, "_retry_delay", return_value=0):
+            self.assertEqual(main.main(), 0)
+
+        _, reports = self.notify_mock.call_args.args
+        events = reports[0]["events"]
+        self.assertEqual(len(events), 4)
+        for attempt in range(1, 4):
+            self.assertIn(
+                f"Intento {attempt}/5: el servidor respondió HTTP 500",
+                events[attempt - 1],
+            )
+        self.assertEqual(events[-1], "Ejecutado correctamente")
+
+        message = main.notifications.build_message(
+            self.notify_mock.call_args.args[0],
+            reports,
+        )
+        self.assertIn("1. Banco BISA", message)
+        self.assertIn("⚠️ el servidor respondió HTTP 500 (×3)", message)
+        self.assertIn("✅ Ejecutado correctamente", message)
 
     def test_scraper_error_carries_forward_last_known_quote_for_today(self):
         previous_quote = {

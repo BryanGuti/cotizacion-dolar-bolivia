@@ -1,14 +1,14 @@
-"""Send Telegram alerts for failed scrapers and stagnant exchange rates."""
+"""Send one consolidated Telegram status report per scraper execution."""
 
 import json
 import os
-from datetime import date, timedelta
+import re
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import requests
 
-from scraper.utils import storage
 from scraper.utils.logger import get_logger
 
 
@@ -16,15 +16,17 @@ logger = get_logger(__name__)
 
 TELEGRAM_API_BASE = "https://api.telegram.org"
 REQUEST_TIMEOUT_SECONDS = 10
-STATE_FILE = (
+TITLE = "💱 Dollar Bolivia"
+BCB_ICON = "🏛️"
+QUOTE_ICON = "💵"
+MAX_MESSAGE_LENGTH = 4000
+SEND_LOG_FILE = (
     Path(__file__).resolve().parent.parent.parent
     / "logs"
-    / "notification_state.json"
+    / "telegram_sends.jsonl"
 )
-
-# Sunday and Monday keep Friday/Saturday's BCB rate, so unchanged bank
-# rates on those days are not considered an anomaly.
-QUIET_WEEKDAYS = (6, 0)
+ATTEMPT_PREFIX = re.compile(r"^Intento \d+/\d+: ")
+REPEAT_SUFFIX = re.compile(r" \(×\d+\)$")
 
 
 def telegram_credentials() -> tuple[str, str] | None:
@@ -45,156 +47,172 @@ def is_configured() -> bool:
     return telegram_credentials() is not None
 
 
-def previous_day(record_date: str) -> str:
-    """Return the calendar day before record_date."""
+def _event_key(event: str) -> str:
+    """Return the comparable text of an event, ignoring attempt numbering."""
 
-    return (date.fromisoformat(record_date) - timedelta(days=1)).isoformat()
-
-
-def is_stale_check_day(record_date: str) -> bool:
-    """Return whether unchanged rates should be reported on this date."""
-
-    return date.fromisoformat(record_date).weekday() not in QUIET_WEEKDAYS
+    return REPEAT_SUFFIX.sub("", ATTEMPT_PREFIX.sub("", event.strip()))
 
 
-def _as_decimal(value: object) -> Decimal | None:
-    """Convert a stored rate into a finite Decimal."""
+def _event_icon(event: str) -> str:
+    """Choose an icon for a detail line."""
 
-    try:
-        number = Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return None
+    key = _event_key(event)
+    lowered = key.lower()
 
-    return number if number.is_finite() else None
-
-
-def rates_match(current: dict, previous: dict) -> bool:
-    """Return whether both commercial rates are numerically identical."""
-
-    for field in ("buy", "sell"):
-        current_value = _as_decimal(current.get(field))
-        previous_value = _as_decimal(previous.get(field))
-
-        if (
-            current_value is None
-            or previous_value is None
-            or current_value != previous_value
-        ):
-            return False
-
-    return True
-
-
-def detect_stale_rates(run_date: str, entities: list[dict]) -> list[dict]:
-    """Find commercial banks whose rates did not change since yesterday."""
-
-    if not is_stale_check_day(run_date):
-        return []
-
-    yesterday = previous_day(run_date)
-    events = []
-
-    for entity in entities:
-        if entity.get("type") != "commercial_bank":
-            continue
-
-        entity_id = entity["id"]
-
-        try:
-            current = storage.get_current_record(entity_id, run_date)
-            previous = storage.get_history_record(entity_id, yesterday)
-        except Exception as exc:
-            logger.warning(
-                "No se pudo comparar la cotización de %s (%s): %s",
-                entity.get("name", entity_id),
-                entity_id,
-                type(exc).__name__,
-            )
-            continue
-
-        if current is None or previous is None:
-            continue
-
-        if rates_match(current, previous):
-            events.append(
-                {
-                    "kind": "stale",
-                    "entity_id": entity_id,
-                    "name": entity.get("name", entity_id),
-                    "previous_date": yesterday,
-                    "values": f"{current.get('buy')}/{current.get('sell')}",
-                }
-            )
-
-    return events
-
-
-def bcb_change_text(run_date: str) -> str | None:
-    """Return a short BCB comparison to include as message context."""
-
-    yesterday = previous_day(run_date)
-
-    try:
-        current = storage.get_current_record("bcb", run_date)
-        previous = storage.get_history_record("bcb", yesterday)
-    except Exception as exc:
-        logger.warning(
-            "No se pudo obtener el contexto del BCB: %s",
-            type(exc).__name__,
+    if key == "Ejecutado correctamente":
+        return "✅"
+    if "Continuidad" in key:
+        return "♻️"
+    if any(
+        word in lowered
+        for word in (
+            "no se pudo obtener la cotización",
+            "no se pudo guardar",
+            "no se pudo mantener",
+            "error al procesar",
+            "validación fallida",
+            "no implementado",
+            "ausente o inválida",
         )
+    ):
+        return "❌"
+    return "⚠️"
+
+
+def _deduplicate_events(events: list[str]) -> list[tuple[str, int]]:
+    """Collapse repeated identical error events, preserving their order."""
+
+    grouped: dict[str, int] = {}
+    order: list[str] = []
+
+    for event in events:
+        key = _event_key(event)
+        if key not in grouped:
+            order.append(key)
+            grouped[key] = 0
+        grouped[key] += 1
+
+    return [(key, grouped[key]) for key in order]
+
+
+def _format_rate(value) -> str | None:
+    """Format a stored exchange-rate value for display."""
+
+    if value is None or value == "":
         return None
 
-    if current is None or previous is None:
+    try:
+        return f"{Decimal(str(value)):.2f}"
+    except (InvalidOperation, ValueError):
+        return str(value)
+
+
+def _quote_line(report: dict) -> str | None:
+    """Build the quotation line for a bank or the central bank."""
+
+    quote = report.get("quote")
+    if not isinstance(quote, dict):
         return None
 
-    current_rate = _as_decimal(current.get("official_rate"))
-    previous_rate = _as_decimal(previous.get("official_rate"))
-
-    if current_rate is None or previous_rate is None:
+    if report.get("type") == "central_bank":
+        official = _format_rate(quote.get("official_rate"))
+        if official is not None:
+            return f"{QUOTE_ICON} Oficial: {official}"
         return None
 
-    if current_rate == previous_rate:
-        return f"sin cambio vs {yesterday} ({current_rate})"
+    sell = _format_rate(quote.get("sell"))
+    buy = _format_rate(quote.get("buy"))
+    if sell is None and buy is None:
+        return None
 
-    return f"{previous_rate} → {current_rate} vs {yesterday}"
+    return f"{QUOTE_ICON} Venta: {sell or '—'} / Compra: {buy or '—'}"
+
+
+def _detail_lines(report: dict) -> list[str]:
+    """Build the deduplicated, icon-prefixed detail lines for an entity."""
+
+    events = report.get("events") or []
+    deduplicated = _deduplicate_events(events)
+
+    if not deduplicated:
+        deduplicated = [("Sin eventos registrados", 1)]
+
+    lines = []
+    for event, count in deduplicated:
+        suffix = f" (×{count})" if count > 1 else ""
+        lines.append(f"{_event_icon(event)} {event}{suffix}")
+
+    return lines
 
 
 def build_message(
-    run_date: str,
-    events: list[dict],
-    bcb_change: str | None = None,
+    run_timestamp: str,
+    bank_reports: list[dict],
 ) -> str:
-    """Build a readable Telegram message from the collected events."""
+    """Build the single per-execution status report for all configured banks."""
 
-    lines = [f"🚨 Alertas de cotizaciones — {run_date}"]
+    run_date, _, run_time = str(run_timestamp).partition(" ")
+    lines = [f"{TITLE} {run_date}".strip(), f"🕐 {run_time}".strip(), ""]
 
-    if bcb_change:
-        lines.append(f"BCB: {bcb_change}")
+    central_banks = [
+        report for report in bank_reports
+        if report.get("type") == "central_bank"
+    ]
+    banks = [
+        report for report in bank_reports
+        if report.get("type") != "central_bank"
+    ]
 
-    lines.append("")
+    for report in central_banks:
+        name = report.get("name") or report.get("entity_id", "")
+        lines.append(f"{BCB_ICON} {name}")
 
-    for event in events:
-        entity_id = event.get("entity_id", "")
-        name = event.get("name") or entity_id
-        label = f"{name} ({entity_id})" if entity_id else name
-        kind = event.get("kind")
+        quote_line = _quote_line(report)
+        if quote_line:
+            lines.append(quote_line)
 
-        if kind == "failure":
-            detail = event.get("detail") or "error desconocido"
-            lines.append(f"• FALLO — {label}: {detail}")
+        lines.extend(_detail_lines(report))
+        lines.append("")
 
-        elif kind == "stale":
-            lines.append(
-                f"• SIN CAMBIO — {label}: igual que el "
-                f"{event.get('previous_date')} ({event.get('values', 'n/d')})"
-            )
+    if banks:
+        lines.append("Bancos")
+        lines.append("")
 
-        elif kind == "recovered":
-            lines.append(
-                f"✅ RECUPERADO — {label}: volvió a capturar correctamente"
-            )
+    for index, report in enumerate(banks, start=1):
+        name = report.get("name") or report.get("entity_id", "")
+        lines.append(f"{index}. {name}")
 
-    return "\n".join(lines)[:4000]
+        quote_line = _quote_line(report)
+        if quote_line:
+            lines.append(quote_line)
+
+        lines.extend(_detail_lines(report))
+        lines.append("")
+
+    return "\n".join(lines).strip()[:MAX_MESSAGE_LENGTH]
+
+
+def _log_send(message: str, payload: dict) -> None:
+    """Record each delivered message locally for traceability."""
+
+    record = {
+        "sent_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "message_id": payload.get("message_id"),
+        "characters": len(message),
+        "lines": message.count("\n") + 1,
+        "message": message,
+    }
+
+    try:
+        SEND_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with SEND_LOG_FILE.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        os.chmod(SEND_LOG_FILE, 0o600)
+    except OSError as exc:
+        logger.error(
+            "No se pudo registrar el aviso enviado: %s",
+            type(exc).__name__,
+        )
 
 
 def send_telegram(
@@ -243,95 +261,26 @@ def send_telegram(
         logger.error("Telegram rechazó el aviso: %s", description)
         return False
 
+    _log_send(message, payload.get("result") or {})
+    logger.info(
+        "Aviso de Telegram enviado: message_id=%s, 1 mensaje, %d caracteres.",
+        (payload.get("result") or {}).get("message_id"),
+        len(message),
+    )
     return True
 
 
-def _read_state() -> dict:
-    """Read the previous alert status from the local ignored state file."""
-
-    if not STATE_FILE.exists():
-        return {}
-
-    try:
-        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-    return state if isinstance(state, dict) else {}
-
-
-def _write_state(state: dict) -> None:
-    """Persist the current alert status for recovery detection."""
-
-    try:
-        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        STATE_FILE.write_text(
-            json.dumps(state, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        os.chmod(STATE_FILE, 0o600)
-    except OSError as exc:
-        logger.error(
-            "No se pudo guardar el estado de los avisos: %s",
-            type(exc).__name__,
-        )
-
-
 def notify_run(
-    run_date: str,
-    incidents: list[dict],
-    entities: list[dict],
+    run_timestamp: str,
+    bank_reports: list[dict],
 ) -> bool:
-    """Send one alert message per run when something needs attention."""
+    """Send the single consolidated report for a completed execution."""
 
     credentials = telegram_credentials()
     if credentials is None:
         return False
 
-    events = list(incidents)
-    failed_ids = {
-        event.get("entity_id")
-        for event in events
-        if event.get("kind") == "failure"
-    }
-
-    events.extend(
-        event
-        for event in detect_stale_rates(run_date, entities)
-        if event.get("entity_id") not in failed_ids
+    return send_telegram(
+        build_message(run_timestamp, bank_reports),
+        credentials,
     )
-
-    previous_state = _read_state()
-    current_state = {}
-
-    for event in events:
-        if event.get("kind") in {"failure", "stale"}:
-            current_state[event["entity_id"]] = {
-                "status": event["kind"],
-                "name": event.get("name") or event["entity_id"],
-            }
-
-    for entity_id, saved in previous_state.items():
-        if entity_id in current_state or not isinstance(saved, dict):
-            continue
-
-        events.append(
-            {
-                "kind": "recovered",
-                "entity_id": entity_id,
-                "name": saved.get("name") or entity_id,
-            }
-        )
-
-    if not events:
-        if previous_state:
-            _write_state({})
-        return False
-
-    message = build_message(run_date, events, bcb_change_text(run_date))
-
-    if not send_telegram(message, credentials):
-        return False
-
-    _write_state(current_state)
-    return True

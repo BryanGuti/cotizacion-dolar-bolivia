@@ -27,8 +27,8 @@ printf '\n\n===== RUN START %s | pid=%s =====\n' "$RUN_START" "$$"
 # Telegram credentials come from a private file outside the repository.
 TELEGRAM_ENV_FILE="${TELEGRAM_ENV_FILE:-}"
 if [[ -z "$TELEGRAM_ENV_FILE" ]]; then
-    CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME:-}}"
-    if [[ -n "$CONFIG_HOME" ]]; then
+    CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+    if [[ -n "$HOME" ]]; then
         TELEGRAM_ENV_FILE="$CONFIG_HOME/cotizacion-dolar-bolivia/telegram.env"
     fi
 fi
@@ -42,6 +42,8 @@ if [[ -n "$TELEGRAM_ENV_FILE" && -f "$TELEGRAM_ENV_FILE" ]]; then
     # shellcheck disable=SC1090
     source "$TELEGRAM_ENV_FILE"
     set +a
+else
+    echo "Aviso: no se encontró $TELEGRAM_ENV_FILE; los avisos de Telegram están desactivados."
 fi
 
 # Cron does not inherit the GNOME Keyring SSH agent socket from the desktop.

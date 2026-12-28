@@ -261,6 +261,7 @@ def fetch_quote_with_retries(
     scraper,
     entity: dict,
     source: dict,
+    events: list[str] | None = None,
 ) -> dict:
     """Retry transient request failures without accepting stale data."""
 
@@ -285,6 +286,12 @@ def fetch_quote_with_retries(
             return quote
 
         except requests.RequestException as exc:
+            if events is not None:
+                events.append(
+                    f"Intento {attempt}/{SCRAPE_MAX_ATTEMPTS}: "
+                    f"{describe_error(exc)}"
+                )
+
             if not _is_retryable_error(exc):
                 logger.error(
                     "Non-retryable request failure on attempt %d/%d for %s (%s): %s",
@@ -446,6 +453,7 @@ def validate_configuration() -> bool:
 def process_quote(
     entity: dict,
     quote: dict,
+    events: list[str] | None = None,
 ) -> bool:
     """
     Validate and save a quotation.
@@ -473,6 +481,8 @@ def process_quote(
 
         for error in errors:
             logger.error("  - %s", error)
+            if events is not None:
+                events.append(f"Validación fallida: {error}")
 
         return False
 
@@ -487,7 +497,15 @@ def process_quote(
             describe_error(exc),
         )
 
+        if events is not None:
+            events.append(
+                f"No se pudo guardar la cotización: {describe_error(exc)}"
+            )
+
         return False
+
+    if events is not None:
+        events.append("Ejecutado correctamente")
 
     logger.log(
         SUCCESS_LEVEL,
@@ -558,6 +576,7 @@ def main() -> int:
         logger.critical("Configuration validation failed.")
         return 1
 
+    run_timestamp = datetime.now(TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
     logger.info("Configured entities: %d", len(ENTITIES))
     logger.info("-" * 60)
 
@@ -567,11 +586,28 @@ def main() -> int:
     updated_today_count = 0
     carried_forward_count = 0
     continuity_failed_count = 0
-    incidents = []
+    bank_reports = [
+        {
+            "name": entity["name"],
+            "type": entity["type"],
+            "events": [],
+            "quote": None,
+        }
+        for entity in ENTITIES
+    ]
+    reports_by_entity = {
+        entity["id"]: report
+        for entity, report in zip(ENTITIES, bank_reports)
+    }
+    events_by_entity = {
+        entity_id: report["events"]
+        for entity_id, report in reports_by_entity.items()
+    }
 
     for entity in ENTITIES:
         entity_id = entity["id"]
         entity_name = entity["name"]
+        events = events_by_entity[entity_id]
 
         logger.info(
             "Processing entity: %s (%s)",
@@ -594,14 +630,7 @@ def main() -> int:
             )
 
             failed_count += 1
-            incidents.append(
-                {
-                    "kind": "failure",
-                    "entity_id": entity_id,
-                    "name": entity_name,
-                    "detail": "configuración de fuente ausente o inválida",
-                }
-            )
+            events.append("Configuración de fuente ausente o inválida")
 
         # Check whether an individual scraper is implemented.
         elif not has_scraper(entity_id):
@@ -612,14 +641,7 @@ def main() -> int:
             )
 
             pending_count += 1
-            incidents.append(
-                {
-                    "kind": "failure",
-                    "entity_id": entity_id,
-                    "name": entity_name,
-                    "detail": "scraper no implementado",
-                }
-            )
+            events.append("Scraper no implementado")
 
         else:
             # Retrieve and execute the entity-specific scraper.
@@ -632,7 +654,12 @@ def main() -> int:
                     entity_id,
                 )
 
-                quote = fetch_quote_with_retries(scraper, entity, source)
+                quote = fetch_quote_with_retries(
+                    scraper,
+                    entity,
+                    source,
+                    events=events,
+                )
 
             except Exception as exc:
                 logger.error(
@@ -643,14 +670,12 @@ def main() -> int:
                 )
 
                 failed_count += 1
-                incidents.append(
-                    {
-                        "kind": "failure",
-                        "entity_id": entity_id,
-                        "name": entity_name,
-                        "detail": describe_error(exc),
-                    }
+                detail = (
+                    ""
+                    if events
+                    else f": {describe_error(exc)}"
                 )
+                events.append(f"No se pudo obtener la cotización{detail}")
 
             else:
                 # Validate and persist the quotation.
@@ -662,7 +687,7 @@ def main() -> int:
                         quote,
                     )
                     changed_today = bool(changed_keys)
-                    success = process_quote(entity, quote)
+                    success = process_quote(entity, quote, events=events)
 
                 except Exception as exc:
                     logger.error(
@@ -673,16 +698,9 @@ def main() -> int:
                     )
 
                     failed_count += 1
-                    incidents.append(
-                        {
-                            "kind": "failure",
-                            "entity_id": entity_id,
-                            "name": entity_name,
-                            "detail": (
-                                "error al procesar la cotización: "
-                                f"{describe_error(exc)}"
-                            ),
-                        }
+                    events.append(
+                        "Error al procesar la cotización: "
+                        f"{describe_error(exc)}"
                     )
 
                 else:
@@ -703,23 +721,20 @@ def main() -> int:
                             )
                     else:
                         failed_count += 1
-                        incidents.append(
-                            {
-                                "kind": "failure",
-                                "entity_id": entity_id,
-                                "name": entity_name,
-                                "detail": (
-                                    "la cotización no pasó la validación "
-                                    "o no se pudo guardar"
-                                ),
-                            }
-                        )
+                        if not events:
+                            events.append(
+                                "La cotización no pasó la validación "
+                                "o no se pudo guardar"
+                            )
 
         # Keep a quotation available for today even when the source fails,
         # returns an older quotation date, or is temporarily unavailable.
         try:
             if ensure_quote_for_today(entity):
                 carried_forward_count += 1
+                events.append(
+                    "Continuidad: se reutilizó la última cotización conocida"
+                )
 
         except Exception as exc:
             logger.error(
@@ -730,17 +745,18 @@ def main() -> int:
             )
 
             continuity_failed_count += 1
-            incidents.append(
-                {
-                    "kind": "failure",
-                    "entity_id": entity_id,
-                    "name": entity_name,
-                    "detail": (
-                        "no se pudo mantener una cotización para hoy: "
-                        f"{describe_error(exc)}"
-                    ),
-                }
+            events.append(
+                "No se pudo mantener una cotización para hoy: "
+                f"{describe_error(exc)}"
             )
+
+        try:
+            current_record = get_current_record(entity_id)
+        except Exception:
+            current_record = None
+
+        if isinstance(current_record, dict):
+            reports_by_entity[entity_id]["quote"] = current_record
 
     log_execution_summary(
         processed=processed_count,
@@ -753,7 +769,7 @@ def main() -> int:
     )
 
     try:
-        notifications.notify_run(_local_date(), incidents, ENTITIES)
+        notifications.notify_run(run_timestamp, bank_reports)
     except Exception as exc:
         logger.error(
             "No se pudo enviar el aviso de Telegram: %s",
