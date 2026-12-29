@@ -33,3 +33,4 @@
 {"date": "2026-12-26", "captured_at": "2026-12-26T19:02:25.244642-04:00", "id": "ganadero", "name": "Banco Ganadero", "type": "commercial_bank", "buy": 10.8, "sell": 11.98}
 {"date": "2026-12-27", "captured_at": "2026-12-27T18:01:44.165367-04:00", "id": "ganadero", "name": "Banco Ganadero", "type": "commercial_bank", "buy": 10.8, "sell": 11.98}
 {"date": "2026-12-28", "captured_at": "2026-12-28T18:00:17.541111-04:00", "id": "ganadero", "name": "Banco Ganadero", "type": "commercial_bank", "buy": 10.8, "sell": 11.98}
+{"date": "2026-12-29", "captured_at": "2026-12-29T01:00:12.231227-04:00", "id": "ganadero", "name": "Banco Ganadero", "type": "commercial_bank", "buy": 10.8, "sell": 12.01}
