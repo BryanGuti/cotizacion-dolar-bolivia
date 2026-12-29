@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-29T12:00:15.553673-04:00",
+  "updated_at": "2026-12-29T13:00:12.107519-04:00",
   "currency": "USD",
   "price_currency": "BOB",
   "entities": [
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:02.648197-04:00",
+      "captured_at": "2026-12-29T13:00:02.384077-04:00",
       "id": "bcb",
       "name": "Banco Central de Bolivia",
       "type": "central_bank",
@@ -13,7 +13,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:02.783467-04:00",
+      "captured_at": "2026-12-29T13:00:02.499939-04:00",
       "id": "bmsc",
       "name": "Banco Mercantil Santa Cruz",
       "type": "commercial_bank",
@@ -22,7 +22,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:04.224475-04:00",
+      "captured_at": "2026-12-29T13:00:03.844412-04:00",
       "id": "union",
       "name": "Banco Unión",
       "type": "commercial_bank",
@@ -31,7 +31,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:05.047812-04:00",
+      "captured_at": "2026-12-29T13:00:04.054478-04:00",
       "id": "bnb",
       "name": "Banco Nacional de Bolivia",
       "type": "commercial_bank",
@@ -40,7 +40,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:05.598272-04:00",
+      "captured_at": "2026-12-29T13:00:04.710094-04:00",
       "id": "bisa",
       "name": "Banco BISA",
       "type": "commercial_bank",
@@ -49,7 +49,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:06.115996-04:00",
+      "captured_at": "2026-12-29T13:00:05.126975-04:00",
       "id": "bcp",
       "name": "Banco de Crédito de Bolivia",
       "type": "commercial_bank",
@@ -58,7 +58,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:06.998709-04:00",
+      "captured_at": "2026-12-29T13:00:05.963787-04:00",
       "id": "fie",
       "name": "Banco FIE",
       "type": "commercial_bank",
@@ -67,7 +67,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:13.425895-04:00",
+      "captured_at": "2026-12-29T13:00:10.596234-04:00",
       "id": "ganadero",
       "name": "Banco Ganadero",
       "type": "commercial_bank",
@@ -76,7 +76,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:14.288432-04:00",
+      "captured_at": "2026-12-29T13:00:11.007756-04:00",
       "id": "sol",
       "name": "Banco Solidario",
       "type": "commercial_bank",
@@ -85,7 +85,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:15.085873-04:00",
+      "captured_at": "2026-12-29T13:00:11.749926-04:00",
       "id": "economico",
       "name": "Banco Económico",
       "type": "commercial_bank",
@@ -94,7 +94,7 @@
     },
     {
       "date": "2026-12-29",
-      "captured_at": "2026-12-29T12:00:15.547025-04:00",
+      "captured_at": "2026-12-29T13:00:12.103525-04:00",
       "id": "fortaleza",
       "name": "Banco Fortaleza",
       "type": "commercial_bank",
